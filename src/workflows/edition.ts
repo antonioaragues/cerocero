@@ -588,22 +588,31 @@ export class EditionWorkflow extends WorkflowEntrypoint<Env, EditionWorkflowPara
         };
       }
 
+      // Demo content is fabricated: only seed it into an empty KV during local development.
+      // In production, keep the previous real edition (or none) rather than publish fake news.
       const existing = await this.env.EDITION_KV.get("edition:latest");
-      if (!existing) {
+      if (!existing && this.env.ENVIRONMENT === "development") {
         const fallbackSnapshot: EditionSnapshot = {
           ...DEMO_EDITION_SNAPSHOT,
           editionId: `demo-${startedAt.slice(0, 16).replace(/[:T]/g, "-")}`,
           publishedAtIso: startedAt,
         };
         await publishEditionSnapshot(this.env, fallbackSnapshot);
+        return {
+          mode: "fallback_demo" as const,
+          editionId: fallbackSnapshot.editionId,
+          featuredCount: fallbackSnapshot.featured.length,
+          compactCount: fallbackSnapshot.compact.length,
+          alertsCount: fallbackSnapshot.alerts.length,
+        };
       }
 
       return {
-        mode: "fallback_demo" as const,
-        editionId: "demo",
-        featuredCount: DEMO_EDITION_SNAPSHOT.featured.length,
-        compactCount: DEMO_EDITION_SNAPSHOT.compact.length,
-        alertsCount: DEMO_EDITION_SNAPSHOT.alerts.length,
+        mode: "unchanged" as const,
+        editionId: null,
+        featuredCount: 0,
+        compactCount: 0,
+        alertsCount: 0,
       };
     });
 

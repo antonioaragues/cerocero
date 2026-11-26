@@ -28,6 +28,13 @@ function jsonResponse(body: unknown, status = 200, cacheControl = "public, max-a
   });
 }
 
+/**
+ * Demo content is fabricated and must never be presented as real news outside local development.
+ */
+function isDemoFallbackAllowed(env: Env): boolean {
+  return env.ENVIRONMENT === "development";
+}
+
 async function constantTimeEqual(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
   const aBuf = enc.encode(a);
@@ -121,7 +128,16 @@ export default {
 
     // Read-only precomputed edition endpoint (zero LLM calls per reader)
     if (url.pathname === "/api/edition" && request.method === "GET") {
-      const edition = (await getLatestEditionSnapshot(env)) ?? DEMO_EDITION_SNAPSHOT;
+      const edition =
+        (await getLatestEditionSnapshot(env)) ??
+        (isDemoFallbackAllowed(env) ? DEMO_EDITION_SNAPSHOT : null);
+      if (!edition) {
+        return jsonResponse(
+          { error: "edition_unavailable", message: "Todavía no hay ninguna edición publicada" },
+          503,
+          "no-store"
+        );
+      }
       return jsonResponse(edition, 200, "public, max-age=60, stale-while-revalidate=300");
     }
 
@@ -130,7 +146,9 @@ export default {
       const storyId = decodeURIComponent(url.pathname.slice("/api/stories/".length));
       const story =
         (await getStoryFromLatestEdition(env, storyId)) ??
-        DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId) ??
+        (isDemoFallbackAllowed(env)
+          ? DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId)
+          : undefined) ??
         null;
 
       if (!story) {

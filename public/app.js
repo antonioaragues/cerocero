@@ -767,16 +767,37 @@ window.addEventListener(
 
 async function bootstrap() {
   computeVisitContext();
-  const res = await fetch("/api/edition");
-  if (!res.ok) {
-    appRoot.innerHTML = `<main class="broadsheet"><p>No se pudo cargar la edición actual.</p></main>`;
+  let res;
+  try {
+    res = await fetch("/api/edition");
+  } catch {
+    res = null;
+  }
+  if (!res || !res.ok) {
+    const noEditionYet = res?.status === 503;
+    appRoot.innerHTML = `
+      <main class="broadsheet">
+        <section class="edition-end">
+          <div class="edition-end-rule"></div>
+          <p class="edition-end-title">${
+            noEditionYet ? "Todavía no hay ninguna edición publicada" : "No se pudo cargar la edición actual"
+          }</p>
+          <p class="edition-end-copy">${
+            noEditionYet
+              ? "La primera edición se publicará en cuanto se completen la recogida y la verificación de fuentes."
+              : "Comprueba tu conexión e inténtalo de nuevo en unos minutos."
+          }</p>
+        </section>
+      </main>`;
     return;
   }
   state.data = await res.json();
   state.articleId = state.data.featured[0]?.id ?? null;
 
   if (datelineEl) {
-    datelineEl.textContent = `${state.data.editionDate} · Edición de las ${state.data.editionTime}`;
+    datelineEl.textContent = `${state.data.editionDate} · Edición de las ${state.data.editionTime}${
+      state.data.isDemoData ? " · Datos de demostración" : ""
+    }`;
   }
   if (sourcesCountEl) {
     sourcesCountEl.textContent = `${state.data.totalSources} fuentes activas`;
