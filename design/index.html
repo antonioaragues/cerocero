@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portada · Actualidad verificada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="edition-top">
+    <span class="tabular">Jueves, 26 de noviembre · Edición de las 20:00</span>
+    <div class="edition-top-controls" aria-label="Controles de vista del prototipo">
+      <div class="segmented" role="radiogroup" aria-label="Estado de visita">
+        <input type="radio" id="visit-first" name="visit-mode" value="first" />
+        <label for="visit-first">1.ª visita</label>
+
+        <input type="radio" id="visit-recent" name="visit-mode" value="recent" checked />
+        <label for="visit-recent">Hace 5 h</label>
+
+        <input type="radio" id="visit-long" name="visit-mode" value="long" />
+        <label for="visit-long">&gt; 48 h</label>
+      </div>
+
+      <label class="toggle-check" for="toggle-alerts">
+        <input type="checkbox" id="toggle-alerts" checked />
+        <span>Avisos</span>
+      </label>
+
+      <button type="button" class="header-meta-link" data-open-method="true">Cómo se elabora</button>
+    </div>
+  </div>
+
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <div class="header-top-row">
+        <a href="#portada" class="masthead-brand" data-back-front="true">Portada</a>
+        <span class="mobile-updated tabular">Edición 20:00</span>
+      </div>
+
+      <nav aria-label="Secciones">
+        <ul class="section-nav" role="tablist">
+          <li>
+            <button type="button" class="section-tab" role="tab" aria-selected="true" data-section="Portada">
+              Portada
+            </button>
+          </li>
+          <li>
+            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Nacional">
+              Nacional
+            </button>
+          </li>
+          <li>
+            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Internacional">
+              Internacional
+            </button>
+          </li>
+          <li>
+            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Economía">
+              Economía
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div id="app-root"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

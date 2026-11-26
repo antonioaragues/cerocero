@@ -1,0 +1,27 @@
+{
+  "name": "neutral-news",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "db:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local",
+    "db:migrate:remote": "cf d1 migrations apply \"$CLOUDFLARE_D1_ID\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.5",
+    "@cloudflare/workers-types": "latest",
+    "cf": "latest",
+    "typescript": "^5.8.2",
+    "vite": "^7.3.8",
+    "vitest": "^3.1.1"
+  }
+}

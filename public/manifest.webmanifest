@@ -1,0 +1,10 @@
+{
+  "name": "Portada · Actualidad verificada",
+  "short_name": "Portada",
+  "description": "Portada finita de actualidad verificada con fuentes enlazadas y citas comprobables.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f9f9f7",
+  "theme_color": "#121413",
+  "lang": "es-ES"
+}
