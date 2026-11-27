@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 const D1_NAME = "neutral-news-db";
+const KV_TITLE = "neutral-news-edition-kv";
 const VECTORIZE_NAME = "neutral-news-events";
 const VECTORIZE_DIMENSIONS = 1024; // @cf/baai/bge-m3
 const SECRETS_FILE = ".prod.vars";
@@ -137,6 +138,29 @@ if (!authenticated) {
   console.log("  Creado.");
 }
 
+// 3b. KV (created automatically on the first deploy; reused afterwards)
+step(`Espacio KV «${KV_TITLE}»`);
+let kvId = null;
+if (authenticated) {
+  const out = cf(["kv", "namespaces", "list"]).stdout;
+  try {
+    const start = out.search(/[[{]/);
+    const parsed = JSON.parse(out.slice(start));
+    const stack = [parsed];
+    while (stack.length && !kvId) {
+      const node = stack.pop();
+      if (Array.isArray(node)) stack.push(...node);
+      else if (node && typeof node === "object") {
+        if (node.title === KV_TITLE && node.id) kvId = node.id;
+        else stack.push(...Object.values(node));
+      }
+    }
+  } catch {
+    // Not found or unreadable: the deploy provisions it
+  }
+}
+console.log(kvId ? "  Existe; se reutiliza." : "  Se creará en el despliegue.");
+
 // 4. Secrets + deploy
 step("Secretos");
 const secretKeys = readSecretsFile();
@@ -157,7 +181,11 @@ if (dryRun) deployArgs.push("--dry-run");
 step(dryRun ? "Build y comprobaciones (sin subir nada)" : "Desplegando el Worker");
 const deployed = cf(deployArgs, {
   capture: false,
-  env: { ...process.env, ...(d1Id ? { CLOUDFLARE_D1_ID: d1Id } : {}) },
+  env: {
+    ...process.env,
+    ...(d1Id ? { CLOUDFLARE_D1_ID: d1Id } : {}),
+    ...(kvId ? { CLOUDFLARE_KV_ID: kvId } : {}),
+  },
 });
 if (!deployed.ok) fail("El despliegue ha fallado.");
 

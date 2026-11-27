@@ -6,6 +6,7 @@ import {
   getLatestEditionSnapshot,
   getSourceHealth,
   getStoryFromLatestEdition,
+  pruneOldRawText,
   resetLocalEditorialState,
   retireStaleDocuments,
   seedSourceCatalog,
@@ -79,6 +80,7 @@ async function runFastRadarTick(env: Env): Promise<{
   await seedSourceCatalog(env.DB);
   const liveEventsExpired = await expireStaleLiveEvents(env.DB);
   const staleDocumentsRetired = await retireStaleDocuments(env.DB);
+  await pruneOldRawText(env.DB);
   const radar = await ingestSources(env, getSourcesByTier("radar"), { itemsPerFeed: 8 });
   return {
     radarSourcesChecked: radar.sourcesChecked,

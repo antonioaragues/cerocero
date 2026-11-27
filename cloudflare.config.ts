@@ -50,8 +50,16 @@ export default defineConfig(({ mode }) => ({
             ? process.env.CLOUDFLARE_D1_ID
             : "00000000-0000-4000-8000-000000000001",
       }),
-      RAW_DOCS: bindings.r2({ name: "neutral-news-docs" }),
-      EDITION_KV: bindings.kv({}),
+      // R2 is optional in production (enable it in the dashboard, then deploy with CLOUDFLARE_USE_R2=1).
+      // Without it, original texts are kept in D1 for a week. Local dev always simulates it.
+      ...(mode !== "production" || process.env.CLOUDFLARE_USE_R2 === "1"
+        ? { RAW_DOCS: bindings.r2({ name: "neutral-news-docs" }) }
+        : {}),
+      // Provisioned on the first deploy; scripts/deploy.mjs passes its ID afterwards so a retried
+      // deploy reuses it instead of trying to create it again
+      EDITION_KV: bindings.kv(
+        mode === "production" && process.env.CLOUDFLARE_KV_ID ? { id: process.env.CLOUDFLARE_KV_ID } : {}
+      ),
       EDITION_WORKFLOW: bindings.workflow({
         name: "edition-workflow",
         worker: "neutral-news",

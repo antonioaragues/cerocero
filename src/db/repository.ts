@@ -153,21 +153,25 @@ export async function storeIngestedDocument(
 
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
-  const r2Key = `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt`;
+  // The original text is the reference for verbatim checks (§1.3): R2 when available, else D1
+  const r2Key = env.RAW_DOCS ? `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt` : null;
+  const rawText = env.RAW_DOCS ? null : item.content.slice(0, MAX_RAW_TEXT_CHARS);
 
-  await env.RAW_DOCS.put(r2Key, item.content, {
-    customMetadata: {
-      sourceId: source.id,
-      url: item.url,
-      language: source.language,
-      publishedAt: item.publishedAt,
-    },
-  });
+  if (env.RAW_DOCS && r2Key) {
+    await env.RAW_DOCS.put(r2Key, item.content, {
+      customMetadata: {
+        sourceId: source.id,
+        url: item.url,
+        language: source.language,
+        publishedAt: item.publishedAt,
+      },
+    });
+  }
 
   await env.DB.prepare(
     `INSERT INTO documents
-      (id, source_id, url, title, summary, language, published_at, fetched_at, r2_key, detected_origin, image_url, image_caption, processed)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+      (id, source_id, url, title, summary, language, published_at, fetched_at, r2_key, detected_origin, image_url, image_caption, processed, raw_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
   )
     .bind(
       id,
@@ -181,11 +185,43 @@ export async function storeIngestedDocument(
       r2Key,
       item.detectedOrigin,
       item.imageUrl ?? null,
-      item.imageCaption ?? null
+      item.imageCaption ?? null,
+      rawText
     )
     .run();
 
-  return { id, inserted: true, r2Key };
+  return { id, inserted: true, r2Key: r2Key ?? "" };
+}
+
+/** Upper bound for an original text kept in D1 (feeds rarely exceed it). */
+export const MAX_RAW_TEXT_CHARS = 20_000;
+
+/** Days an original text is kept in D1; verified quotes live on in `evidence`. */
+export const RAW_TEXT_RETENTION_DAYS = 7;
+
+/** Original text of a document for verbatim verification, from R2 or D1. */
+export async function getDocumentRawText(
+  env: Env,
+  doc: { id: string; r2_key: string | null; title: string; summary: string | null }
+): Promise<string> {
+  if (doc.r2_key && env.RAW_DOCS) {
+    const obj = await env.RAW_DOCS.get(doc.r2_key);
+    if (obj) return obj.text();
+  }
+  const row = await env.DB.prepare("SELECT raw_text FROM documents WHERE id = ?")
+    .bind(doc.id)
+    .first<{ raw_text: string | null }>();
+  return row?.raw_text || `${doc.title}. ${doc.summary ?? ""}`;
+}
+
+/** Frees D1 space: original texts older than the retention window are dropped. */
+export async function pruneOldRawText(db: D1Database): Promise<number> {
+  const cutoff = new Date(Date.now() - RAW_TEXT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const res = await db
+    .prepare("UPDATE documents SET raw_text = NULL WHERE raw_text IS NOT NULL AND fetched_at < ?")
+    .bind(cutoff)
+    .run();
+  return res.meta.changes ?? 0;
 }
 
 export interface UnprocessedDocumentRow {
@@ -1299,9 +1335,10 @@ export async function publishEditionSnapshot(
   const r2Key = `editions/${snapshot.editionId}.json`;
 
   await Promise.all([
-    env.RAW_DOCS.put(r2Key, json, {
-      httpMetadata: { contentType: "application/json; charset=utf-8" },
-    }),
+    // Edition history is an archive: kept in R2 when available (the live edition is in KV)
+    env.RAW_DOCS
+      ? env.RAW_DOCS.put(r2Key, json, { httpMetadata: { contentType: "application/json; charset=utf-8" } })
+      : Promise.resolve(),
     env.EDITION_KV.put("edition:latest", json),
     ...stories.map((story) =>
       env.EDITION_KV.put(`story:${story.id}`, JSON.stringify(story), { expirationTtl: STORY_TTL_SECONDS })
@@ -1313,7 +1350,7 @@ export async function publishEditionSnapshot(
       .bind(
         snapshot.editionId,
         snapshot.publishedAtIso,
-        r2Key,
+        env.RAW_DOCS ? r2Key : "",
         snapshot.featured.length + snapshot.compact.length,
         snapshot.totalSources,
         snapshot.sinceLastVisit.longGapSummary

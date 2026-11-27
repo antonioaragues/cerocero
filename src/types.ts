@@ -255,7 +255,8 @@ export interface EditionSnapshot {
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
-  RAW_DOCS: R2Bucket;
+  /** Optional: without R2 the original texts are kept in D1 (documents.raw_text) for a week */
+  RAW_DOCS?: R2Bucket;
   EDITION_KV: KVNamespace;
   VECTOR_INDEX?: VectorizeIndex;
   AI?: Ai;

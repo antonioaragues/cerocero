@@ -1,5 +1,6 @@
 import type { Env, EventSignals, SectionSlug } from "../types.ts";
 import {
+  getDocumentRawText,
   markDocumentsProcessed,
   persistExtractedDocumentIntoEvent,
   type VerifiedExtractedClaim,
@@ -83,8 +84,7 @@ export async function extractAndPersistClusters(
     await Promise.all(
       jobs.slice(i, i + concurrency).map(async ({ cluster, doc }) => {
         try {
-          const rawObj = doc.r2_key ? await env.RAW_DOCS.get(doc.r2_key) : null;
-          const rawText = rawObj ? await rawObj.text() : `${doc.title}. ${doc.summary ?? ""}`;
+          const rawText = await getDocumentRawText(env, doc);
 
           const res = await callOpenRouterJson({
             env,

@@ -96,7 +96,13 @@ npm run check
    npm run deploy
    ```
 
-`scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes, crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno) y despliega el Worker con los secretos. KV y R2 se crean automáticamente en el primer despliegue. El script se puede repetir sin riesgo.
+`scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes y crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno). Después despliega el Worker con los secretos. El espacio KV se crea en el primer despliegue y se reutiliza en los siguientes. El script se puede repetir sin riesgo.
+
+**R2 es opcional.** Sin R2, el texto original de cada documento, que sirve de referencia para la verificación literal, se guarda en D1 durante 7 días; las citas verificadas se conservan siempre. Si activas R2 en el panel de Cloudflare, el texto original y el histórico de ediciones pasan a R2:
+
+```bash
+CLOUDFLARE_USE_R2=1 npm run deploy
+```
 
 La primera edición se publica en la siguiente media hora. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
 
