@@ -1241,11 +1241,61 @@ export async function expireStaleLiveEvents(db: D1Database): Promise<number> {
   return res.meta.changes ?? 0;
 }
 
+/** Story files («ficha/<id>.json», §8) live for 3 days so links keep working after they leave the edition. */
+const STORY_TTL_SECONDS = 3 * 24 * 60 * 60;
+
+/**
+ * Splits the edition for the read path: the edition JSON carries full stories only for what the
+ * front page and sections show; every story (including «El resto del día») is also stored as its
+ * own KV entry so it can be opened on demand.
+ */
+export function splitEditionForPublication(snapshot: EditionSnapshot): {
+  edition: EditionSnapshot;
+  stories: EditionStoryView[];
+} {
+  const all = snapshot.storiesById ?? {};
+  const referenced = new Set<string>([
+    ...snapshot.featured.map((s) => s.id),
+    ...snapshot.compact.map((s) => s.id),
+    ...snapshot.alerts.map((a) => a.storyId),
+    ...Object.values(snapshot.sections ?? {}).flat(),
+  ]);
+  const storiesById: Record<string, EditionStoryView> = {};
+  for (const id of referenced) {
+    if (all[id]) storiesById[id] = toLightStory(all[id]);
+  }
+  return {
+    edition: { ...snapshot, featured: snapshot.featured.map(toLightStory), storiesById },
+    stories: Object.values(all),
+  };
+}
+
+/** What a list needs from a story; the rest (claims, quotes, timeline, sources) loads on open. */
+export function toLightStory(story: EditionStoryView): EditionStoryView {
+  return {
+    ...story,
+    isPartial: true,
+    claimCounts: {
+      confirmado: story.claims.confirmado.length,
+      segun: story.claims.segun.length,
+      enDisputa: story.claims.enDisputa.length,
+      abierto: story.claims.abierto.length,
+    },
+    timelineCount: story.timeline.length,
+    body: [],
+    claims: { confirmado: [], segun: [], enDisputa: [], abierto: [] },
+    timeline: [],
+    sources: { oficiales: [], propia: [], teletipo: [] },
+    related: [],
+  };
+}
+
 export async function publishEditionSnapshot(
   env: Env,
   snapshot: EditionSnapshot
 ): Promise<void> {
-  const json = JSON.stringify(snapshot);
+  const { edition, stories } = splitEditionForPublication(snapshot);
+  const json = JSON.stringify(edition);
   const r2Key = `editions/${snapshot.editionId}.json`;
 
   await Promise.all([
@@ -1253,6 +1303,9 @@ export async function publishEditionSnapshot(
       httpMetadata: { contentType: "application/json; charset=utf-8" },
     }),
     env.EDITION_KV.put("edition:latest", json),
+    ...stories.map((story) =>
+      env.EDITION_KV.put(`story:${story.id}`, JSON.stringify(story), { expirationTtl: STORY_TTL_SECONDS })
+    ),
     env.DB.prepare(
       `INSERT OR REPLACE INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary)
        VALUES (?, ?, ?, ?, ?, ?)`
@@ -1282,10 +1335,9 @@ export async function getStoryFromLatestEdition(
   storyId: string
 ): Promise<EditionStoryView | null> {
   const edition = await getLatestEditionSnapshot(env);
-  if (!edition) return null;
-  return (
-    edition.featured.find((s) => s.id === storyId) ??
-    edition.storiesById?.[storyId] ??
-    null
-  );
+  // Full story file first (the edition only carries light versions)
+  const full = (await env.EDITION_KV.get(`story:${storyId}`, "json")) as EditionStoryView | null;
+  if (full) return full;
+  // Editions published before story files existed (and the local demo) carry full stories
+  return edition?.featured.find((s) => s.id === storyId) ?? edition?.storiesById?.[storyId] ?? null;
 }

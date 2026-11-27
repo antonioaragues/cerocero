@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#121413" />
+  <meta name="theme-color" content="#f9f9f7" />
   <meta
     name="description"
     content="Portada finita de actualidad en español: hechos confirmados, declaraciones atribuidas y cuestiones abiertas, con cada afirmación enlazada a su fuente."
@@ -23,65 +23,30 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="edition-top">
-    <span class="tabular" id="edition-dateline" aria-live="polite">Cargando edición…</span>
-    <div class="edition-top-controls">
-      <span class="tabular" id="edition-sources-count"></span>
-      <a class="header-meta-link" href="#como-se-elabora">Cómo se elabora</a>
-    </div>
-  </div>
+  <a class="skip-link" href="#app-root">Saltar al contenido</a>
 
   <header class="site-header" id="site-header">
-    <div class="header-inner">
-      <div class="header-top-row">
-        <a href="#" class="masthead-brand">Portada</a>
-        <span class="mobile-updated tabular" id="mobile-edition-time">Edición</span>
+    <div class="shell header-row">
+      <a href="#" class="brand" aria-label="Portada, ir al inicio">Portada</a>
+      <div class="header-meta">
+        <span class="tabular" id="edition-freshness" aria-live="polite">Cargando edición…</span>
+        <a class="header-link" href="#como-se-elabora">Cómo se elabora</a>
       </div>
-
-      <nav aria-label="Secciones">
-        <ul class="section-nav" role="tablist">
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="true" data-section="Portada">
-              Portada
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Nacional">
-              Nacional
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Internacional">
-              Internacional
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Economía">
-              Economía
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Tecnología">
-              Tecnología
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Ciencia">
-              Ciencia
-            </button>
-          </li>
-          <li>
-            <button type="button" class="section-tab" role="tab" aria-selected="false" data-section="Cultura">
-              Cultura
-            </button>
-          </li>
-        </ul>
-      </nav>
     </div>
-    <div class="edition-update-bar" id="edition-update-bar" role="status" aria-live="polite" hidden></div>
+    <nav class="shell chips" aria-label="Secciones" id="section-chips">
+      <a class="chip" href="#" data-section="Portada">Lo importante</a>
+      <a class="chip" href="#seccion/nacional" data-section="Nacional">Nacional</a>
+      <a class="chip" href="#seccion/internacional" data-section="Internacional">Internacional</a>
+      <a class="chip" href="#seccion/economia" data-section="Economía">Economía</a>
+      <a class="chip" href="#seccion/tecnologia" data-section="Tecnología">Tecnología</a>
+      <a class="chip" href="#seccion/ciencia" data-section="Ciencia">Ciencia</a>
+      <a class="chip" href="#seccion/cultura" data-section="Cultura">Cultura</a>
+      <a class="chip" href="#dia" data-section="Día">Todo el día</a>
+    </nav>
+    <div class="update-bar" id="edition-update-bar" role="status" aria-live="polite" hidden></div>
   </header>
 
-  <div id="app-root"></div>
+  <main id="app-root" class="shell" tabindex="-1"></main>
 
   <script src="/app.js" type="module"></script>
 </body>

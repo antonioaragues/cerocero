@@ -161,6 +161,13 @@ export interface EditionStoryView {
   isLead?: boolean;
   /** True while the event is in «En vivo / Crítico» mode (§7) */
   isLive?: boolean;
+  /**
+   * Light version shipped inside the edition JSON (lists only need headline, summary, photo and
+   * counts); the full story is fetched from /api/stories/:id when opened.
+   */
+  isPartial?: boolean;
+  claimCounts?: { confirmado: number; segun: number; enDisputa: number; abierto: number };
+  timelineCount?: number;
   headline: string;
   summary: string;
   meta: string;
@@ -210,6 +217,18 @@ export interface EditionCompactView {
   isLive?: boolean;
 }
 
+/** Entry of «El resto del día»: enough to list it; the full story loads on demand. */
+export interface EditionDayItem {
+  id: string;
+  section: string;
+  headline: string;
+  summary: string;
+  meta: string;
+  updatedAt: string;
+  updatedAtIso: string;
+  isLive?: boolean;
+}
+
 export interface EditionSnapshot {
   editionId: string;
   publishedAtIso: string;
@@ -228,6 +247,8 @@ export interface EditionSnapshot {
   compact: EditionCompactView[];
   /** Per-section story IDs ordered by importance (§4.1 «Secciones»), resolved via storiesById */
   sections?: Partial<Record<SectionLabel, string[]>>;
+  /** «El resto del día»: other stories with news in the last 24 h, newest first (§4.1) */
+  day?: EditionDayItem[];
   storiesById?: Record<string, EditionStoryView>;
 }
 

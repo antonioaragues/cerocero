@@ -198,3 +198,29 @@ describe("front page corroboration rule", () => {
     expect(ranked.sections.internacional.map((e) => e.id)).toContain("tigre");
   });
 });
+
+describe("«El resto del día» (§4.1 list policy)", () => {
+  it("collects every other story updated in the last 24 h, newest first, never repeating the front page", () => {
+    const strong = (id: string, h: number) =>
+      event(id, { independentOrigins: 6, confirmedCount: 2, lastSubstantialUpdateAt: hoursAgo(h), signals: { impacto: "alto", consecuencia: "alto" } });
+    const weak = (id: string, h: number) =>
+      event(id, { independentOrigins: 1, confirmedCount: 0, lastSubstantialUpdateAt: hoursAgo(h), signals: { impacto: "bajo", consecuencia: "bajo" } });
+
+    const ranked = rankEditionEvents(
+      [strong("top", 1), weak("older", 5), weak("newer", 0.5), weak("yesterday", RANKING_LIMITS.dayWindowHours + 3)],
+      NOW
+    );
+    const front = [...ranked.featured, ...ranked.compact].map((e) => e.id);
+    expect(front).toEqual(["top"]);
+    expect(ranked.day.map((e) => e.id)).toEqual(["newer", "older"]);
+  });
+
+  it("lets a story that stopped having news leave the front page after a day", () => {
+    const ranked = rankEditionEvents(
+      [event("stale-big", { independentOrigins: 8, confirmedCount: 3, lastSubstantialUpdateAt: hoursAgo(26), signals: { impacto: "alto", consecuencia: "alto" } })],
+      NOW
+    );
+    expect([...ranked.featured, ...ranked.compact]).toHaveLength(0);
+    expect(ranked.sections.nacional.map((e) => e.id)).toEqual(["stale-big"]);
+  });
+});

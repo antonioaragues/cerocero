@@ -31,6 +31,8 @@ export interface RankedEdition {
   featured: RankedEvent[];
   compact: RankedEvent[];
   sections: Record<SectionSlug, RankedEvent[]>;
+  /** «El resto del día»: everything else with news in the last 24 h, newest first */
+  day: RankedEvent[];
 }
 
 export const RANKING_LIMITS = {
@@ -39,8 +41,11 @@ export const RANKING_LIMITS = {
   maxFeatured: 7,
   maxFront: 20,
   maxPerSection: 12,
-  /** Events without substantial updates for longer than this leave the front page (sections keep them) */
-  frontMaxAgeHours: 36,
+  /** The front page is «today»: events without substantial updates for longer leave it (sections keep them) */
+  frontMaxAgeHours: 24,
+  /** «El resto del día» window and size */
+  dayWindowHours: 24,
+  maxDay: 60,
   /** «Avisos» must be current: an alert not updated for this long is dropped from the ribbon */
   alertMaxAgeHours: 24,
 } as const;
@@ -161,5 +166,13 @@ export function rankEditionEvents(events: RankableEvent[], nowMs: number = Date.
     }
   }
 
-  return { alerts, featured, compact, sections };
+  // «El resto del día»: the river of the day — what fell off the top list and what never made it,
+  // ordered by its latest substantial update so new arrivals appear on top
+  const shownIds = new Set([...alertIds, ...front.map((e) => e.id)]);
+  const day = ranked
+    .filter((e) => !shownIds.has(e.id) && e.hoursSinceUpdate <= RANKING_LIMITS.dayWindowHours)
+    .sort((a, b) => a.hoursSinceUpdate - b.hoursSinceUpdate)
+    .slice(0, RANKING_LIMITS.maxDay);
+
+  return { alerts, featured, compact, sections, day };
 }

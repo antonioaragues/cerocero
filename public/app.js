@@ -1,12 +1,21 @@
+/**
+ * Portada · Briefing
+ *
+ * List policy (ESPECIFICACIONES §4.1):
+ * - «Lo importante»: the edition's front list, ordered by importance (computed server-side with
+ *   activity decay, so stories rotate on their own). Stories read in a previous visit and unchanged
+ *   since sink into a folded «Ya leídas» group; if they change, they come back with «Actualizado».
+ * - «El resto del día»: every other story with news in the last 24 h, newest first.
+ * - The reader's memory (last visit, stories read) lives only in this device (localStorage).
+ */
+
 const VISIT_KEY = "portada:lastVisitIso";
 const STORY_SEEN_KEY = "portada:storySeenMap";
 
-/** How often an open page checks for a new edition (the API answers 304 when nothing changed). */
 const POLL_INTERVAL_MS = 2 * 60 * 1000;
-/** Refresh the relative «hace N min» labels. */
 const CLOCK_INTERVAL_MS = 30 * 1000;
-/** Apply a new edition silently only when the reader is at the top of a list, never mid-read. */
 const AUTO_APPLY_MAX_SCROLL = 160;
+const DAY_INITIAL_ROWS = 12;
 
 const SECTION_BY_SLUG = {
   nacional: "Nacional",
@@ -17,27 +26,37 @@ const SECTION_BY_SLUG = {
   cultura: "Cultura",
 };
 const SLUG_BY_SECTION = Object.fromEntries(Object.entries(SECTION_BY_SLUG).map(([slug, label]) => [label, slug]));
+const LIST_LABELS = { Portada: "Lo importante", Día: "Todo el día" };
 
 const state = {
   data: null,
   pending: null,
   offline: false,
-  route: { view: "front", section: "Portada", storyId: null },
+  route: { view: "list", list: "Portada", storyId: null },
+  currentHash: "#",
   lastListHash: "#",
-  visitMode: "first", // "first" | "recent" | "long" — computed strictly from localStorage
+  /** Ordered story IDs of the last list shown, for «Anterior / Siguiente» */
+  listContext: { list: "Portada", ids: [] },
+  scrollByHash: {},
+  dayExpanded: false,
+  storyCache: {},
+  visitMode: "first", // "first" | "recent" | "long"
   previousVisitIso: null,
-  storySeenBeforeSession: {},
+  /** Read marks as they were when this session started: lists never reshuffle while reading */
+  seenAtStart: {},
 };
 
 const appRoot = document.getElementById("app-root");
 const headerEl = document.getElementById("site-header");
-const datelineEl = document.getElementById("edition-dateline");
-const sourcesCountEl = document.getElementById("edition-sources-count");
-const mobileTimeEl = document.getElementById("mobile-edition-time");
+const freshnessEl = document.getElementById("edition-freshness");
 const updateBarEl = document.getElementById("edition-update-bar");
-const sectionTabs = document.querySelectorAll(".section-tab");
+const chips = [...document.querySelectorAll(".chip")];
 
-function escapeHtml(str) {
+/* --------------------------------------------------------------------------
+   Utilities
+   -------------------------------------------------------------------------- */
+
+function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -45,38 +64,42 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-function formatHourEs(isoString) {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+function hour(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 }
 
-function formatAgo(isoString) {
-  const ms = Date.now() - Date.parse(isoString);
+function ago(iso) {
+  const ms = Date.now() - Date.parse(iso);
   if (Number.isNaN(ms)) return "";
-  const minutes = Math.max(0, Math.round(ms / 60000));
-  if (minutes < 1) return "ahora mismo";
-  if (minutes < 60) return `hace ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `hace ${hours} h`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? "hace 1 día" : `hace ${days} días`;
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 1) return "ahora mismo";
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "hace 1 día" : `hace ${d} días`;
+}
+
+function plural(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 function storyHref(id) {
   return `#historia/${encodeURIComponent(id)}`;
 }
 
-function sectionHref(label) {
-  const slug = SLUG_BY_SECTION[label];
-  return slug ? `#seccion/${slug}` : "#";
+function listHref(list) {
+  if (list === "Portada") return "#";
+  if (list === "Día") return "#dia";
+  return `#seccion/${SLUG_BY_SECTION[list]}`;
 }
 
 /* --------------------------------------------------------------------------
-   Reader memory (localStorage only, no account — §4.1)
+   Reader memory (this device only — §4.1)
    -------------------------------------------------------------------------- */
 
-function getStorySeenMap() {
+function readSeenMap() {
   try {
     return JSON.parse(localStorage.getItem(STORY_SEEN_KEY) || "{}");
   } catch {
@@ -84,812 +107,614 @@ function getStorySeenMap() {
   }
 }
 
-function markStorySeen(storyId) {
+function markStorySeen(id) {
   try {
-    const map = getStorySeenMap();
-    map[storyId] = new Date().toISOString();
-    // Keep the map small: forget stories not seen for a week
+    const map = readSeenMap();
+    map[id] = new Date().toISOString();
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    for (const [id, iso] of Object.entries(map)) {
-      if (Date.parse(iso) < weekAgo) delete map[id];
+    for (const [key, iso] of Object.entries(map)) {
+      if (Date.parse(iso) < weekAgo) delete map[key];
     }
     localStorage.setItem(STORY_SEEN_KEY, JSON.stringify(map));
   } catch {
-    // Ignore storage errors in private browsing mode
+    // Private browsing: reading still works, it just is not remembered
   }
 }
 
 function computeVisitContext() {
-  state.storySeenBeforeSession = getStorySeenMap();
-
+  state.seenAtStart = readSeenMap();
   try {
     const previousIso = localStorage.getItem(VISIT_KEY);
     localStorage.setItem(VISIT_KEY, new Date().toISOString());
-
     const prevMs = previousIso ? Date.parse(previousIso) : Number.NaN;
-    if (!previousIso || Number.isNaN(prevMs)) {
-      state.visitMode = "first";
-      state.previousVisitIso = null;
-      return;
-    }
-
+    if (!previousIso || Number.isNaN(prevMs)) return;
     state.previousVisitIso = previousIso;
-    state.visitMode = (Date.now() - prevMs) / (1000 * 60 * 60) > 48 ? "long" : "recent";
+    state.visitMode = (Date.now() - prevMs) / 3_600_000 > 48 ? "long" : "recent";
   } catch {
-    state.visitMode = "first";
-    state.previousVisitIso = null;
+    // First-visit behaviour
   }
 }
 
-function getRelevantRecentChanges() {
-  const data = state.data;
-  if (!data || state.visitMode !== "recent" || !state.previousVisitIso) return [];
-  const prevMs = Date.parse(state.previousVisitIso);
-
-  // Strictly the substantial updates newer than the reader's last visit
-  return (data.sinceLastVisit?.recentChanges || [])
-    .filter((item) => {
-      if (!item.occurredAtIso) return false;
-      const itemMs = Date.parse(item.occurredAtIso);
-      return !Number.isNaN(itemMs) && itemMs > prevMs;
-    })
-    .slice(0, 4);
+/** Read in an earlier visit and nothing substantial changed since. */
+function isReadUnchanged(story) {
+  const seen = state.seenAtStart[story.id];
+  if (!seen) return false;
+  const updated = Date.parse(story.updatedAtIso || "");
+  return Number.isNaN(updated) || Date.parse(seen) >= updated;
 }
 
-function hasVisibleSinceVisit() {
-  if (state.route.view !== "front" || state.route.section !== "Portada") return false;
-  if (state.visitMode === "long") return Boolean(state.data?.sinceLastVisit?.longGapSummary);
-  if (state.visitMode === "recent") return getRelevantRecentChanges().length > 0;
-  return false;
+/** Read at any moment (including this session): shown quieter, never moved. */
+function isReadNow(story) {
+  return Boolean(readSeenMap()[story.id]);
+}
+
+/** «Nuevo» / «Actualizado» relative to the reader's last visit or last reading. */
+function freshnessFlag(story) {
+  const updated = Date.parse(story.updatedAtIso || "");
+  if (Number.isNaN(updated)) return null;
+  const seen = state.seenAtStart[story.id];
+  if (seen && updated > Date.parse(seen)) return "Actualizado";
+  if (!state.previousVisitIso || updated <= Date.parse(state.previousVisitIso)) return null;
+  const timelineLength = story.timelineCount ?? story.timeline?.length ?? 0;
+  return seen || timelineLength > 1 ? "Actualizado" : "Nuevo";
 }
 
 /* --------------------------------------------------------------------------
    Data access
    -------------------------------------------------------------------------- */
 
-function findStoryById(id) {
-  const data = state.data;
-  if (!data || !id) return null;
-  return data.featured.find((item) => item.id === id) || (data.storiesById && data.storiesById[id]) || null;
+function storyById(id) {
+  const d = state.data;
+  if (!d || !id) return null;
+  // A full story fetched on open beats the light version carried by the edition
+  return state.storyCache[id] || d.featured.find((s) => s.id === id) || d.storiesById?.[id] || null;
 }
 
-function toCompact(story) {
-  return { id: story.id, section: story.section, headline: story.headline, meta: story.meta, isLive: story.isLive };
+function frontStories() {
+  const d = state.data;
+  const compact = d.compact.map((c) => d.storiesById?.[c.id]).filter(Boolean);
+  return [...d.featured, ...compact];
 }
 
-/** Each section has its own list ordered by importance (§4.1); older snapshots fall back to filtering. */
-function getSectionLists(label) {
-  const data = state.data;
-  const ids = data.sections && data.sections[label];
-  if (Array.isArray(ids) && data.storiesById) {
-    const stories = ids.map((id) => data.storiesById[id]).filter(Boolean);
-    const featured = stories.slice(0, Math.min(3, stories.length));
-    return { featured, compact: stories.slice(featured.length).map(toCompact) };
+function sectionStories(label) {
+  const d = state.data;
+  const ids = d.sections?.[label];
+  if (Array.isArray(ids)) return ids.map((id) => d.storiesById?.[id]).filter(Boolean);
+  return frontStories().filter((s) => s.section === label);
+}
+
+/** Every story with news today, newest first: front page + «El resto del día». */
+function wholeDay() {
+  const d = state.data;
+  const front = frontStories().map((s) => ({
+    id: s.id,
+    section: s.section,
+    headline: s.headline,
+    summary: s.summary,
+    meta: s.meta,
+    updatedAtIso: s.updatedAtIso,
+    isLive: s.isLive,
+    onFront: true,
+  }));
+  return [...front, ...(d.day || [])].sort(
+    (a, b) => (Date.parse(b.updatedAtIso) || 0) - (Date.parse(a.updatedAtIso) || 0)
+  );
+}
+
+async function fetchStory(id) {
+  const res = await fetch(`/api/stories/${encodeURIComponent(id)}`, { headers: { Accept: "application/json" } });
+  if (!res.ok) return null;
+  const story = await res.json();
+  state.storyCache[id] = story;
+  return story;
+}
+
+/* --------------------------------------------------------------------------
+   Header
+   -------------------------------------------------------------------------- */
+
+function renderHeader() {
+  const d = state.data;
+  if (d && freshnessEl) {
+    const parts = [`Edición ${d.editionTime}`, ago(d.publishedAtIso)];
+    if (d.isDemoData) parts.push("datos de demostración");
+    if (state.offline) parts.push("sin conexión");
+    freshnessEl.textContent = parts.filter(Boolean).join(" · ");
   }
+
+  const r = state.route;
+  const story = r.view === "story" ? storyById(r.storyId) : null;
+  for (const chip of chips) {
+    const isCurrent = r.view === "list" && chip.dataset.section === r.list;
+    chip.toggleAttribute("aria-current", false);
+    if (isCurrent) chip.setAttribute("aria-current", "page");
+    chip.dataset.context = String(Boolean(story && chip.dataset.section === story.section));
+    if (isCurrent) chip.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Lists
+   -------------------------------------------------------------------------- */
+
+function kicker(story, { withSection = true } = {}) {
+  const flag = freshnessFlag(story);
+  return `
+    <div class="kicker">
+      ${flag ? `<span class="flag ${flag === "Actualizado" ? "is-update" : ""}">${flag}</span>` : ""}
+      ${story.isLive ? `<span class="live">En directo</span>` : ""}
+      ${withSection ? `<span>${esc(story.section)}</span>` : ""}
+      <span>${esc(ago(story.updatedAtIso))}</span>
+    </div>`;
+}
+
+function claimCountsOf(story) {
+  if (story.claimCounts) return story.claimCounts;
+  const c = story.claims || {};
   return {
-    featured: data.featured.filter((story) => story.section === label),
-    compact: data.compact.filter((item) => item.section === label),
+    confirmado: c.confirmado?.length ?? 0,
+    segun: c.segun?.length ?? 0,
+    enDisputa: c.enDisputa?.length ?? 0,
+    abierto: c.abierto?.length ?? 0,
   };
 }
 
-function metaLine(item) {
-  const live = item.isLive ? `<span class="live-tag">En directo</span><span aria-hidden="true"> · </span>` : "";
-  return `${live}${escapeHtml(item.meta)}`;
+function verificationLine(story) {
+  const c = claimCountsOf(story);
+  const confirmed = c.confirmado;
+  const open = c.abierto + c.enDisputa;
+  return [
+    plural(story.independentOrigins, "origen", "orígenes"),
+    confirmed ? `<span class="ok">${confirmed} confirmado</span>` : "sin confirmar aún",
+    open ? `${open} sin resolver` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-/* --------------------------------------------------------------------------
-   Header: dateline, freshness and section tabs
-   -------------------------------------------------------------------------- */
-
-function renderDateline() {
-  const data = state.data;
-  if (!data) return;
-  const ago = formatAgo(data.publishedAtIso);
-  const demo = data.isDemoData ? " · Datos de demostración" : "";
-  const offline = state.offline ? " · Sin conexión" : "";
-  if (datelineEl) {
-    datelineEl.textContent = `${data.editionDate} · Edición de las ${data.editionTime}${ago ? ` (${ago})` : ""}${demo}${offline}`;
-  }
-  if (sourcesCountEl) {
-    sourcesCountEl.textContent = `${data.totalSources} fuentes activas`;
-  }
-  if (mobileTimeEl) {
-    mobileTimeEl.textContent = `Edición ${data.editionTime}${state.offline ? " · sin conexión" : ""}`;
-  }
-}
-
-function setActiveTabs() {
-  sectionTabs.forEach((tab) => {
-    const isSelected = state.route.view === "front" && tab.dataset.section === state.route.section;
-    tab.setAttribute("aria-selected", String(isSelected));
-    // On narrow screens the section bar scrolls: keep the active tab visible
-    if (isSelected) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
-}
-
-/* --------------------------------------------------------------------------
-   Front page & sections (§4.1)
-   -------------------------------------------------------------------------- */
-
-function renderAlertsRibbon() {
-  const data = state.data;
-  const section = state.route.section;
-  if (!data.alerts || !data.alerts.length || (section !== "Portada" && section !== "Nacional")) {
-    return "";
-  }
-
-  const items = data.alerts
-    .map(
-      (alert) => `
-        <a class="alert-inline-link" href="${storyHref(alert.storyId)}">
-          ${escapeHtml(alert.shortTitle || alert.title)}
-          <span class="alert-inline-source tabular">(${escapeHtml(alert.shortSource || alert.meta)})</span>
-        </a>
-      `
-    )
-    .join("");
-
+function briefItem(story, { lead = false, withSection = true } = {}) {
+  const read = isReadNow(story);
   return `
-    <section class="alerts-ribbon" aria-label="Avisos de utilidad inmediata">
-      <span class="alerts-ribbon-label">Avisos</span>
-      <div class="alerts-ribbon-items">${items}</div>
-    </section>
-  `;
+    <li class="brief-item${lead ? " is-lead" : ""}${read ? " is-read" : ""}">
+      <a class="brief-link" href="${storyHref(story.id)}">
+        <div class="brief-body">
+          ${kicker(story, { withSection })}
+          <h3 class="brief-headline">${esc(story.headline)}</h3>
+          ${
+            lead && story.image
+              ? `<figure class="brief-figure"><div class="frame"><img src="${esc(story.image)}" alt="${esc(story.imageAlt || "")}" referrerpolicy="no-referrer"></div>${
+                  story.credit ? `<figcaption>Foto: ${esc(story.credit)}</figcaption>` : ""
+                }</figure>`
+              : ""
+          }
+          <p class="brief-summary">${esc(story.summary)}</p>
+          <p class="brief-meta">${verificationLine(story)}</p>
+        </div>
+      </a>
+    </li>`;
 }
 
-function renderSinceVisitInner() {
-  const data = state.data;
-  if (state.visitMode === "long") {
-    return `<p class="rail-long-summary">${escapeHtml(data.sinceLastVisit.longGapSummary)}</p>`;
-  }
-
+function dayRow(item) {
+  const read = Boolean(readSeenMap()[item.id]);
   return `
-    <ul class="rail-updates-list">
-      ${getRelevantRecentChanges()
+    <li class="day-row${read ? " is-read" : ""}">
+      <a href="${storyHref(item.id)}">
+        <time class="day-time" datetime="${esc(item.updatedAtIso)}">${esc(hour(item.updatedAtIso))}</time>
+        <span>
+          <span class="day-headline">${esc(item.headline)}</span>
+          <span class="day-sub">${item.isLive ? '<span class="live">En directo</span> · ' : ""}${esc(item.section)}${
+            item.onFront ? " · en Lo importante" : ""
+          } · ${esc(item.meta)}</span>
+        </span>
+      </a>
+    </li>`;
+}
+
+/** Splits a list into unread (numbered) and read-and-unchanged (folded). */
+function splitRead(stories) {
+  const fresh = [];
+  const read = [];
+  for (const s of stories) (isReadUnchanged(s) ? read : fresh).push(s);
+  return { fresh, read };
+}
+
+function renderBriefList(stories, { leadFirst, withSection }) {
+  const { fresh, read } = splitRead(stories);
+  state.listContext.ids = [...fresh, ...read].map((s) => s.id);
+  const freshHtml = fresh.map((s, i) => briefItem(s, { lead: leadFirst && i === 0, withSection })).join("");
+  const readHtml = read.length
+    ? `<details class="read-group">
+         <summary>Ya leídas, sin cambios desde entonces (${read.length})</summary>
+         <ol class="brief">${read.map((s) => briefItem(s, { withSection })).join("")}</ol>
+       </details>`
+    : "";
+  return { html: `<ol class="brief">${freshHtml}</ol>${readHtml}`, freshCount: fresh.length };
+}
+
+function catchupSentence(stories) {
+  const d = state.data;
+  if (state.visitMode === "long" && d.sinceLastVisit?.longGapSummary) {
+    return `<p class="catchup"><strong>Desde tu última visita:</strong> ${esc(d.sinceLastVisit.longGapSummary)}</p>`;
+  }
+  if (state.visitMode === "recent") {
+    const changed = stories.filter((s) => freshnessFlag(s)).length;
+    return changed
+      ? `<p class="catchup">Desde tu última visita, a las ${esc(hour(state.previousVisitIso))}, hay <strong>${plural(
+          changed,
+          "historia nueva o actualizada",
+          "historias nuevas o actualizadas"
+        )}</strong>.</p>`
+      : `<p class="catchup">Nada sustancial ha cambiado desde tu última visita, a las ${esc(hour(state.previousVisitIso))}.</p>`;
+  }
+  return `<p class="catchup">Las <strong>${plural(stories.length, "historia", "historias")}</strong> que importan ahora, por orden de importancia.</p>`;
+}
+
+function renderAlerts() {
+  const alerts = state.data.alerts || [];
+  if (!alerts.length) return "";
+  return `
+    <section class="alerts" aria-label="Avisos">
+      <h2>Avisos</h2>
+      ${alerts
         .map(
-          (item) => `
-            <li>
-              <a class="rail-update-link" href="${storyHref(item.storyId)}">
-                ${item.headline ? `<span class="rail-update-topic">${escapeHtml(item.headline)}</span> ` : ""}${escapeHtml(item.text)}
-              </a>
-            </li>
-          `
+          (a) =>
+            `<a href="${storyHref(a.storyId)}">${esc(a.shortTitle || a.title)} <span class="source">(${esc(a.shortSource)})</span></a>`
         )
         .join("")}
-    </ul>
-  `;
+    </section>`;
 }
 
-function renderMobileSinceVisit() {
-  if (!hasVisibleSinceVisit()) return "";
-  const changes = getRelevantRecentChanges();
-  const sinceHour = state.previousVisitIso ? formatHourEs(state.previousVisitIso) : "";
-
-  const summaryLabel =
-    state.visitMode === "long"
-      ? state.data.sinceLastVisit.longGapLabel || "Resumen reciente"
-      : `${changes.length} ${changes.length === 1 ? "novedad" : "novedades"}${sinceHour ? ` desde las ${sinceHour}` : ""}`;
-
+function renderDayBlock(items, { title, intro }) {
+  if (!items.length) return "";
+  const visible = state.dayExpanded ? items : items.slice(0, DAY_INITIAL_ROWS);
+  const rest = items.length - visible.length;
   return `
-    <details class="mobile-since-visit">
-      <summary>
-        <span><span class="mobile-since-title">Desde tu última visita</span> · ${escapeHtml(summaryLabel)}</span>
-        <span aria-hidden="true">▾</span>
-      </summary>
-      <div class="mobile-since-body">${renderSinceVisitInner()}</div>
-    </details>
-  `;
+    <section class="day" aria-label="${esc(title)}">
+      <h2>${esc(title)}</h2>
+      <p class="day-intro">${intro}</p>
+      <ol class="day-list">${visible.map(dayRow).join("")}</ol>
+      ${rest > 0 ? `<button type="button" class="more" data-expand-day>Ver ${plural(rest, "historia más", "historias más")}</button>` : ""}
+    </section>`;
 }
 
-function renderDesktopRailSinceVisit() {
-  if (!hasVisibleSinceVisit()) return "";
-
-  const sinceHour = state.previousVisitIso ? formatHourEs(state.previousVisitIso) : "";
-  const timeLabel =
-    state.visitMode === "long"
-      ? state.data.sinceLastVisit.longGapLabel || "Últimos días"
-      : sinceHour
-        ? `Desde las ${sinceHour}`
-        : state.data.sinceLastVisit.recentLabel;
-
-  return `
-    <section class="rail-since-visit" aria-label="Desde tu última visita">
-      <div class="rail-heading-row">
-        <h2>Desde tu última visita</h2>
-        <span class="rail-time tabular">${escapeHtml(timeLabel)}</span>
-      </div>
-      ${renderSinceVisitInner()}
-    </section>
-  `;
-}
-
-function renderRailStory(story, includeImage) {
-  return `
-    <article class="rail-story">
-      <a class="editorial-card-link" href="${storyHref(story.id)}">
-        ${
-          includeImage && story.image
-            ? `
-              <div class="media-frame-4x3">
-                <img src="${escapeHtml(story.image)}" alt="${escapeHtml(story.imageAlt || story.headline)}" width="360" height="270" loading="lazy" referrerpolicy="no-referrer" />
-              </div>
-            `
-            : ""
-        }
-        <h2 class="story-headline">${escapeHtml(story.headline)}</h2>
-        <p class="story-summary">${escapeHtml(story.summary)}</p>
-        <p class="story-meta tabular">${metaLine(story)}</p>
-      </a>
-    </article>
-  `;
-}
-
-function renderSpotlight(story, label) {
-  return `
-    <section class="band-full-spotlight" aria-label="${escapeHtml(label)}">
-      <a class="spotlight-link" href="${storyHref(story.id)}">
-        <h2 class="story-headline">${escapeHtml(story.headline)}</h2>
-        <div>
-          <p class="story-summary">${escapeHtml(story.summary)}</p>
-          <p class="story-meta tabular">${metaLine(story)}</p>
-        </div>
-      </a>
-    </section>
-  `;
-}
-
-function renderEmptyList(label) {
-  appRoot.innerHTML = `
-    <main class="broadsheet">
-      ${renderAlertsRibbon()}
-      <section class="edition-end edition-end-flat">
-        <p class="edition-end-title">Sin historias en ${escapeHtml(label)} en esta edición</p>
-        <p class="edition-end-copy">No hay acontecimientos activos por encima del umbral de importancia en esta sección.</p>
-      </section>
-    </main>
-  `;
-}
-
-function renderFrontPage() {
-  const data = state.data;
-  const label = state.route.section;
-  const { featured, compact } =
-    label === "Portada" ? { featured: data.featured, compact: data.compact } : getSectionLists(label);
-
-  if (!featured.length && !compact.length) {
-    renderEmptyList(label);
+function renderFront() {
+  const d = state.data;
+  const stories = frontStories();
+  state.listContext.list = "Portada";
+  if (!stories.length && !(d.day || []).length) {
+    appRoot.innerHTML = `<div class="empty"><p>Todavía no hay historias en esta edición</p><small>La portada se completa en cuanto se verifican las primeras fuentes.</small></div>`;
     return;
   }
-
-  const lead = featured[0];
-  const remaining = featured.slice(1);
-  const showingSinceVisit = hasVisibleSinceVisit();
-
-  const railCount = showingSinceVisit ? Math.min(1, remaining.length) : Math.min(2, remaining.length);
-  const railStories = remaining.slice(0, railCount);
-  const afterOpener = remaining.slice(railCount);
-
-  const noPhotoIndex = afterOpener.findIndex((s) => !s.image);
-  let spotlightStory = null;
-  const twoColStories = [];
-  afterOpener.forEach((story, idx) => {
-    if (idx === noPhotoIndex && !spotlightStory) spotlightStory = story;
-    else twoColStories.push(story);
-  });
-
-  const openerHtml = lead
-    ? `
-      <section class="band-opener" aria-label="Apertura de ${escapeHtml(label)}">
-        <article class="opener-lead">
-          <a class="lead-story-link" href="${storyHref(lead.id)}">
-            <h1 class="lead-headline">${escapeHtml(lead.headline)}</h1>
-            <p class="lead-summary">${escapeHtml(lead.summary)}</p>
-            <p class="story-meta tabular">${metaLine(lead)}</p>
-            ${
-              lead.image
-                ? `
-                  <figure class="lead-figure">
-                    <div class="media-frame-16x9">
-                      <img src="${escapeHtml(lead.image)}" alt="${escapeHtml(lead.imageAlt || lead.headline)}" width="740" height="416" referrerpolicy="no-referrer" />
-                    </div>
-                    <figcaption class="figure-caption">
-                      <span>${escapeHtml(lead.caption || "")}</span>
-                      ${lead.credit ? `<span class="figure-credit">Foto: ${escapeHtml(lead.credit)}</span>` : ""}
-                    </figcaption>
-                  </figure>
-                `
-                : ""
-            }
-            ${lead.whyHere ? `<p class="lead-why">${escapeHtml(lead.whyHere)}</p>` : ""}
-          </a>
-        </article>
-
-        <div class="opener-rail">
-          ${renderDesktopRailSinceVisit()}
-          ${railStories.map((story, idx) => renderRailStory(story, showingSinceVisit ? true : idx === 0)).join("")}
-        </div>
-      </section>
-    `
-    : "";
-
-  let spreadsHtml = "";
-  for (let i = 0; i < twoColStories.length; i += 2) {
-    const pair = twoColStories.slice(i, i + 2);
-    if (pair.length === 2) {
-      spreadsHtml += `
-        <section class="band-two-col" aria-label="Más destacadas">
-          ${pair
-            .map(
-              (story) => `
-                <article class="two-col-item">
-                  <a class="editorial-card-link two-col-layout ${story.image ? "" : "no-image"}" href="${storyHref(story.id)}">
-                    <div>
-                      <h2 class="story-headline">${escapeHtml(story.headline)}</h2>
-                      <p class="story-summary">${escapeHtml(story.summary)}</p>
-                      <p class="story-meta tabular">${metaLine(story)}</p>
-                    </div>
-                    ${
-                      story.image
-                        ? `
-                          <div class="media-frame-4x3">
-                            <img src="${escapeHtml(story.image)}" alt="${escapeHtml(story.imageAlt || story.headline)}" width="184" height="138" loading="lazy" referrerpolicy="no-referrer" />
-                          </div>
-                        `
-                        : ""
-                    }
-                  </a>
-                </article>
-              `
-            )
-            .join("")}
-        </section>
-      `;
-    } else if (pair[0]) {
-      spreadsHtml += renderSpotlight(pair[0], "Destacada");
-    }
-  }
-
-  const spotlightHtml = spotlightStory ? renderSpotlight(spotlightStory, "Enfoque sin fotografía") : "";
-
-  const compactTitle = label === "Portada" ? "También hoy" : `Más en ${label}`;
-  const compactHtml = compact.length
-    ? `
-      <section class="band-compact" aria-label="${escapeHtml(compactTitle)}">
-        <div class="compact-header">
-          <h2>${escapeHtml(compactTitle)}</h2>
-          <span class="compact-count tabular">${compact.length} ${compact.length === 1 ? "historia" : "historias"}</span>
-        </div>
-        <ul class="compact-grid">
-          ${compact
-            .map(
-              (item) => `
-                <li class="compact-item">
-                  <a class="compact-link" href="${storyHref(item.id)}">
-                    <span class="compact-headline">${escapeHtml(item.headline)}</span>
-                    <span class="compact-meta tabular">${metaLine(item)}</span>
-                  </a>
-                </li>
-              `
-            )
-            .join("")}
-        </ul>
-      </section>
-    `
-    : "";
-
-  const totalShown = featured.length + compact.length;
-
+  const list = renderBriefList(stories, { leadFirst: true, withSection: true });
+  const dayItems = d.day || [];
   appRoot.innerHTML = `
-    <main class="broadsheet">
-      ${renderAlertsRibbon()}
-      ${renderMobileSinceVisit()}
-      ${openerHtml}
-      ${spreadsHtml}
-      ${spotlightHtml}
-      ${compactHtml}
-
-      <footer class="edition-end">
-        <div class="edition-end-rule" aria-hidden="true"></div>
-        <p class="edition-end-title">Estás al día</p>
-        <p class="edition-end-copy tabular">
-          Edición de las ${escapeHtml(data.editionTime)} · ${totalShown} ${totalShown === 1 ? "historia seleccionada" : "historias seleccionadas"} de ${data.totalSources} fuentes ·
-          <a href="#como-se-elabora">Cómo se elabora</a>
-        </p>
-        <p class="edition-end-copy edition-end-next tabular">La portada se actualiza sola mientras la tienes abierta.</p>
-      </footer>
-    </main>
-  `;
-
-  attachImageErrorGuards();
+    ${catchupSentence(stories)}
+    ${renderAlerts()}
+    <h2 class="list-title"><span>Lo importante</span><span class="tabular">${plural(stories.length, "historia", "historias")}</span></h2>
+    ${list.html}
+    <footer class="end">
+      <p>Estás al día</p>
+      <small>Edición de las ${esc(d.editionTime)} · ${d.totalSources} fuentes · se actualiza sola · <a href="#como-se-elabora">Cómo se elabora</a></small>
+    </footer>
+    ${renderDayBlock(dayItems, {
+      title: "El resto del día",
+      intro: `Todo lo demás con novedades en las últimas 24 horas, lo más reciente primero. Las historias entran y salen de <em>Lo importante</em> según su importancia.`,
+    })}`;
 }
 
-function attachImageErrorGuards() {
-  appRoot.querySelectorAll("img").forEach((img) => {
-    img.addEventListener(
-      "error",
-      () => {
-        const figure = img.closest("figure");
-        if (figure) {
-          figure.remove();
-          return;
-        }
-        const frame = img.closest(".media-frame-4x3, .media-frame-16x9");
-        if (frame) {
-          const layout = frame.closest(".two-col-layout");
-          frame.remove();
-          if (layout) layout.classList.add("no-image");
-        }
-      },
-      { once: true }
-    );
-  });
+function renderSection(label) {
+  const d = state.data;
+  const stories = sectionStories(label);
+  state.listContext.list = label;
+  const listedIds = new Set(stories.map((s) => s.id));
+  const moreToday = (d.day || []).filter((item) => item.section === label && !listedIds.has(item.id));
+  if (!stories.length && !moreToday.length) {
+    appRoot.innerHTML = `<div class="empty"><p>Sin historias en ${esc(label)} ahora mismo</p><small>Las secciones se llenan a medida que llegan y se verifican las noticias. <a href="#">Volver a Lo importante</a></small></div>`;
+    state.listContext.ids = [];
+    return;
+  }
+  const list = renderBriefList(stories, { leadFirst: true, withSection: false });
+  appRoot.innerHTML = `
+    <h2 class="list-title"><span>${esc(label)}</span><span class="tabular">${plural(stories.length, "historia", "historias")}</span></h2>
+    ${list.html}
+    ${renderDayBlock(moreToday, { title: `Más de ${label} hoy`, intro: "Lo más reciente primero." })}`;
+}
+
+function renderWholeDay() {
+  const items = wholeDay();
+  state.listContext = { list: "Día", ids: items.map((i) => i.id) };
+  state.dayExpanded = true;
+  appRoot.innerHTML = items.length
+    ? `
+      <h2 class="list-title"><span>Todo el día</span><span class="tabular">${plural(items.length, "historia", "historias")}</span></h2>
+      <p class="day-intro">Todas las historias con novedades en las últimas 24 horas, de la más reciente a la más antigua.</p>
+      <ol class="day-list">${items.map(dayRow).join("")}</ol>`
+    : `<div class="empty"><p>Todavía no hay historias hoy</p></div>`;
 }
 
 /* --------------------------------------------------------------------------
-   Ficha de acontecimiento (§4.2)
+   Ficha (§4.2) — same shell, same column, pager through the current list
    -------------------------------------------------------------------------- */
 
-function renderClaimGroup(title, stateKey, items) {
+function claimGroup(title, key, items) {
   if (!items || !items.length) return "";
   return `
-    <div class="claim-group">
-      <h3 class="claim-group-title" data-state="${stateKey}">${escapeHtml(title)}</h3>
-      <ul class="claim-list">
+    <div class="claim-group" data-state="${key}">
+      <h3>${esc(title)}</h3>
+      <ul class="claims">
         ${items
           .map(
-            (claim) => `
-              <li class="claim-item">
-                <p class="claim-text">${escapeHtml(claim.text)}</p>
-                <div class="claim-proof">
-                  <a href="${escapeHtml(claim.proofUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(claim.proofLabel)}</a>
-                </div>
-                ${
-                  claim.quote
-                    ? `
-                      <details class="quote-details">
-                        <summary>Ver fragmento verificado</summary>
-                        <blockquote class="quote-excerpt">«${escapeHtml(claim.quote)}»</blockquote>
-                      </details>
-                    `
-                    : ""
-                }
-              </li>
-            `
+            (c) => `
+            <li class="claim">
+              <p>${esc(c.text)}</p>
+              <div class="claim-proof"><a href="${esc(c.proofUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.proofLabel)}</a></div>
+              ${c.quote ? `<details><summary>Ver fragmento verificado</summary><blockquote>«${esc(c.quote)}»</blockquote></details>` : ""}
+            </li>`
           )
           .join("")}
       </ul>
-    </div>
-  `;
+    </div>`;
 }
 
-function renderSourcesGroup(title, items) {
+function sourcesGroup(title, items) {
   if (!items || !items.length) return "";
   return `
-    <div class="sources-group">
-      <h3>${escapeHtml(title)}</h3>
-      <ul class="sources-list">
-        ${items
-          .map(
-            (src) => `
-              <li>
-                <a href="${escapeHtml(src.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(src.name)}</a>
-                <span class="source-origin-note">${escapeHtml(src.detail)}</span>
-              </li>
-            `
-          )
-          .join("")}
-      </ul>
-    </div>
-  `;
+    <h3>${esc(title)}</h3>
+    <ul>${items
+      .map(
+        (s) =>
+          `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a><span class="note">${esc(s.detail)}</span></li>`
+      )
+      .join("")}</ul>`;
 }
 
-function renderBackBar(extra = "") {
-  return `
-    <div class="back-bar">
-      <a class="back-link" href="${escapeHtml(state.lastListHash || "#")}">← Volver</a>
-      ${extra}
-    </div>
-  `;
+function pager(storyId) {
+  let ids = state.listContext.ids.length ? state.listContext.ids : frontStories().map((s) => s.id);
+  // Opened from «El resto del día» (or a related link): page through the whole day instead
+  if (!ids.includes(storyId)) ids = wholeDay().map((i) => i.id);
+  const idx = ids.indexOf(storyId);
+  if (idx === -1) return { html: "", position: "" };
+  const label = (id) => storyById(id)?.headline || state.data.day?.find((i) => i.id === id)?.headline || "";
+  const prevId = ids[idx - 1];
+  const nextId = ids[idx + 1];
+  const html = `
+    <nav class="pager" aria-label="Más historias">
+      ${prevId ? `<a class="prev" href="${storyHref(prevId)}"><small>← Anterior</small><span>${esc(label(prevId))}</span></a>` : ""}
+      ${nextId ? `<a class="next" href="${storyHref(nextId)}"><small>Siguiente →</small><span>${esc(label(nextId))}</span></a>` : ""}
+    </nav>`;
+  return { html, position: `${idx + 1} de ${ids.length}` };
 }
 
 function renderStoryNotFound() {
   appRoot.innerHTML = `
-    <main class="article-shell">
-      ${renderBackBar()}
-      <section class="edition-end edition-end-flat">
-        <p class="edition-end-title">Esta historia ya no está en la edición actual</p>
-        <p class="edition-end-copy">Las fichas salen de la portada cuando dejan de tener novedades. <a href="#">Ir a la portada</a></p>
-      </section>
-    </main>
-  `;
+    <div class="story-nav"><a class="back" href="${esc(state.lastListHash)}">← ${esc(LIST_LABELS[state.listContext.list] || state.listContext.list)}</a></div>
+    <div class="empty"><p>Esta historia ya no está disponible</p><small>Las fichas se conservan tres días. <a href="#">Ir a Lo importante</a></small></div>`;
 }
 
-function renderRelated(related) {
-  if (!related || !related.length) return "";
-  const items = related
-    .map((item) => {
-      const id = typeof item === "string" ? null : item.id;
-      const headline = typeof item === "string" ? item : item.headline;
-      return id && findStoryById(id)
-        ? `<li><a href="${storyHref(id)}">${escapeHtml(headline)}</a></li>`
-        : `<li>${escapeHtml(headline)}</li>`;
-    })
-    .join("");
-  return `
-    <section class="article-subblock" aria-label="Relacionado con">
-      <h2>Relacionado con</h2>
-      <ul class="related-list">${items}</ul>
-    </section>
-  `;
-}
-
-function renderArticlePage() {
-  const story = findStoryById(state.route.storyId);
-  if (!story) {
-    document.title = "Portada · Actualidad verificada";
-    renderStoryNotFound();
-    return;
-  }
+function renderStory(story) {
   document.title = `${story.headline} · Portada`;
-
-  const previouslySeenIso = state.storySeenBeforeSession[story.id];
-  const hasNewStoryUpdate =
-    Boolean(previouslySeenIso) &&
+  const seenBefore = state.seenAtStart[story.id];
+  const hasUpdate =
+    Boolean(seenBefore) &&
     Boolean(story.storyUpdateSinceVisit) &&
-    (!story.updatedAtIso || Date.parse(story.updatedAtIso) > Date.parse(previouslySeenIso));
-
+    Date.parse(story.updatedAtIso || "") > Date.parse(seenBefore);
   markStorySeen(story.id);
 
-  const updateHtml = hasNewStoryUpdate
-    ? `
-      <div class="article-update-note">
-        <strong>Desde tu última visita:</strong>
-        ${escapeHtml(story.storyUpdateSinceVisit)}
-      </div>
-    `
-    : "";
-
-  const figureHtml = story.image
-    ? `
-      <figure class="article-figure">
-        <div class="media-frame-16x9">
-          <img src="${escapeHtml(story.image)}" alt="${escapeHtml(story.imageAlt || story.headline)}" width="740" height="416" referrerpolicy="no-referrer" />
-        </div>
-        <figcaption class="figure-caption">
-          <span>${escapeHtml(story.caption || "")}</span>
-          ${
-            story.credit
-              ? `<a href="${escapeHtml(story.creditUrl || "#")}" target="_blank" rel="noopener noreferrer" class="figure-credit">Foto: ${escapeHtml(story.credit)}</a>`
-              : ""
-          }
-        </figcaption>
-      </figure>
-    `
-    : "";
-
-  const bodyHtml = story.body.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("");
-
-  const correctionHtml = story.correction
-    ? `
-      <div class="correction-note">
-        <strong class="tabular">Corrección de la redacción (${escapeHtml(story.correction.time)})</strong>
-        ${escapeHtml(story.correction.text)}
-      </div>
-    `
-    : "";
-
-  const timelineHtml = story.timeline
-    .map(
-      (ev) => `
-        <li class="timeline-item">
-          <span class="timeline-time tabular">${escapeHtml(ev.time)}</span>
-          <div class="timeline-content">
-            ${ev.isCorrection ? '<span class="timeline-correction-tag">Corrección · </span>' : ""}
-            ${escapeHtml(ev.text)}
-            ${
-              ev.proofUrl
-                ? `<a class="timeline-proof" href="${escapeHtml(ev.proofUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ev.proof)}</a>`
-                : `<span class="timeline-proof">${escapeHtml(ev.proof)}</span>`
-            }
-          </div>
-        </li>
-      `
-    )
-    .join("");
-
-  const liveNote = story.isLive
-    ? `<span class="live-tag">En directo</span><span aria-hidden="true"> · </span>`
-    : "";
+  const { html: pagerHtml, position } = pager(story.id);
+  const backLabel = LIST_LABELS[state.listContext.list] || state.listContext.list;
+  const c = story.claims || {};
 
   appRoot.innerHTML = `
-    <main class="article-shell">
-      ${renderBackBar(`<span>·</span><a class="back-section" href="${sectionHref(story.section)}">${escapeHtml(story.section)}</a>`)}
-
-      <header class="article-header-full">
-        <h1 class="article-headline">${escapeHtml(story.headline)}</h1>
-        <div class="article-header-bottom">
-          <p class="article-standfirst">${escapeHtml(story.summary)}</p>
-          <div class="article-byline tabular">
-            <strong>Redacción automática a partir de ${story.sourcesCount} ${story.sourcesCount === 1 ? "fuente" : "fuentes"}</strong>
-            <span>${liveNote}Publicado ${escapeHtml(story.publishedAt)} · Actualizado ${escapeHtml(story.updatedAt)}</span>
-            <a href="#como-se-elabora">Cómo se elabora</a>
-          </div>
-        </div>
-      </header>
-
-      <div class="article-grid">
-        <article class="article-main">
-          ${updateHtml}
-          ${figureHtml}
-
-          <div class="article-body">${bodyHtml}</div>
-          ${correctionHtml}
-
-          <section class="article-subblock" aria-label="Cronología">
-            <h2>Cronología</h2>
-            <ol class="timeline-list">${timelineHtml}</ol>
-          </section>
-
-          <section class="article-subblock" aria-label="Fuentes consultadas">
-            <h2>Fuentes</h2>
-            <p class="sources-lead tabular">
-              ${story.independentOrigins} ${story.independentOrigins === 1 ? "origen independiente" : "orígenes independientes"} en ${story.sourcesCount} ${story.sourcesCount === 1 ? "documento publicado" : "documentos publicados"}.
-            </p>
-            ${renderSourcesGroup("Oficiales", story.sources.oficiales)}
-            ${renderSourcesGroup("Información propia", story.sources.propia)}
-            ${renderSourcesGroup("Mismo teletipo", story.sources.teletipo)}
-          </section>
-
-          ${renderRelated(story.related)}
-        </article>
-
-        <aside class="verification-rail" aria-label="Qué está comprobado">
-          <h2>Qué está comprobado</h2>
-          ${renderClaimGroup("Confirmado", "confirmado", story.claims.confirmado)}
-          ${renderClaimGroup("Según", "segun", story.claims.segun)}
-          ${renderClaimGroup("En disputa", "en-disputa", story.claims.enDisputa)}
-          ${renderClaimGroup("Abierto", "abierto", story.claims.abierto)}
-        </aside>
+    <article>
+      <div class="story-nav">
+        <a class="back" href="${esc(state.lastListHash)}">← ${esc(backLabel)}</a>
+        ${position ? `<span class="tabular">${esc(position)}</span>` : ""}
       </div>
-    </main>
-  `;
 
-  attachImageErrorGuards();
-}
-
-function renderMethodPage() {
-  document.title = "Cómo se elabora · Portada";
-  appRoot.innerHTML = `
-    <main class="method-shell">
-      ${renderBackBar()}
-
-      <h1>Cómo se elabora esta portada</h1>
-      <p>
-        Esta portada reúne documentos de organismos oficiales, agencias y medios con distintas líneas editoriales sin etiquetar su ideología. El sistema separa la extracción de afirmaciones de las reglas que determinan su estado: ninguna afirmación entra en portada sin un fragmento literal verificable en el documento original.
+      ${kicker(story)}
+      <h1 class="story-headline">${esc(story.headline)}</h1>
+      <p class="standfirst">${esc(story.summary)}</p>
+      <p class="byline">
+        <strong>Redacción automática a partir de ${plural(story.sourcesCount, "fuente", "fuentes")}</strong><br>
+        Publicado ${esc(story.publishedAt)} · Actualizado ${esc(story.updatedAt)} · <a href="#como-se-elabora">Cómo se elabora</a>
       </p>
 
+      ${hasUpdate ? `<p class="update-note"><strong>Desde tu última lectura:</strong> ${esc(story.storyUpdateSinceVisit)}</p>` : ""}
+
+      ${
+        story.image
+          ? `<figure class="story-figure"><div class="frame"><img src="${esc(story.image)}" alt="${esc(story.imageAlt || "")}" referrerpolicy="no-referrer"></div>
+              <figcaption>${esc(story.caption || "")} ${
+                story.credit
+                  ? `<a href="${esc(story.creditUrl || "#")}" target="_blank" rel="noopener noreferrer">Foto: ${esc(story.credit)}</a>`
+                  : ""
+              }</figcaption></figure>`
+          : ""
+      }
+
+      <div class="story-body">${story.body.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+      ${
+        story.correction
+          ? `<p class="correction"><strong>Corrección de la redacción (${esc(story.correction.time)}):</strong> ${esc(story.correction.text)}</p>`
+          : ""
+      }
+
+      <section class="block" aria-label="Qué está comprobado">
+        <h2>Qué está comprobado</h2>
+        ${claimGroup("Confirmado", "confirmado", c.confirmado)}
+        ${claimGroup("Según", "segun", c.segun)}
+        ${claimGroup("En disputa", "en-disputa", c.enDisputa)}
+        ${claimGroup("Abierto", "abierto", c.abierto)}
+      </section>
+
+      ${
+        story.timeline?.length
+          ? `<section class="block" aria-label="Cronología">
+              <h2>Cronología</h2>
+              <ol class="timeline">${story.timeline
+                .map(
+                  (t) => `<li><time>${esc(t.time)}</time><div>${t.isCorrection ? "<strong>Corrección · </strong>" : ""}${esc(t.text)}${
+                    t.proofUrl
+                      ? `<a class="proof" href="${esc(t.proofUrl)}" target="_blank" rel="noopener noreferrer">${esc(t.proof)}</a>`
+                      : `<span class="proof">${esc(t.proof)}</span>`
+                  }</div></li>`
+                )
+                .join("")}</ol>
+            </section>`
+          : ""
+      }
+
+      <section class="block sources" aria-label="Fuentes">
+        <h2>Fuentes</h2>
+        <p class="sources-lead">${plural(story.independentOrigins, "origen independiente", "orígenes independientes")} en ${plural(
+          story.sourcesCount,
+          "documento publicado",
+          "documentos publicados"
+        )}.</p>
+        ${sourcesGroup("Oficiales", story.sources?.oficiales)}
+        ${sourcesGroup("Información propia", story.sources?.propia)}
+        ${sourcesGroup("Mismo teletipo", story.sources?.teletipo)}
+      </section>
+
+      ${
+        story.related?.length
+          ? `<section class="block" aria-label="Relacionado"><h2>Relacionado</h2><ul class="related">${story.related
+              .map((r) => (typeof r === "string" ? `<li>${esc(r)}</li>` : `<li><a href="${storyHref(r.id)}">${esc(r.headline)}</a></li>`))
+              .join("")}</ul></section>`
+          : ""
+      }
+
+      ${pagerHtml}
+    </article>`;
+}
+
+async function showStory(id) {
+  const known = storyById(id);
+  if (known && !known.isPartial) {
+    renderStory(known);
+    return;
+  }
+  appRoot.innerHTML = `<div class="empty"><small>Cargando la historia…</small></div>`;
+  const fetched = await fetchStory(id).catch(() => null);
+  // The reader may have navigated away while it loaded
+  if (state.route.view !== "story" || state.route.storyId !== id) return;
+  if (fetched) {
+    renderStory(fetched);
+    renderHeader();
+  } else {
+    renderStoryNotFound();
+  }
+}
+
+function renderMethod() {
+  document.title = "Cómo se elabora · Portada";
+  appRoot.innerHTML = `
+    <article class="method">
+      <div class="story-nav"><a class="back" href="${esc(state.lastListHash)}">← ${esc(LIST_LABELS[state.listContext.list] || state.listContext.list)}</a></div>
+      <h1>Cómo se elabora esta portada</h1>
+      <p>Esta portada reúne documentos de organismos oficiales, agencias y medios con distintas líneas editoriales, sin etiquetar su ideología. El sistema separa la extracción de afirmaciones de las reglas que determinan su estado: ninguna afirmación entra sin un fragmento literal verificable en el documento original.</p>
+
+      <h2>Qué historias ves y en qué orden</h2>
+      <p><em>Lo importante</em> es una lista corta ordenada por importancia: a cuánta gente afecta, si algo cambia de verdad, cuántos orígenes independientes la cuentan, si hay que hacer algo pronto y cuánto hace de su última novedad. No cuentan los clics ni las redes. Una historia sin novedades va perdiendo peso hasta salir de la lista; una historia contada por un solo medio y sin nada confirmado solo entra si su impacto es alto.</p>
+      <p>Lo que ya leíste y no ha cambiado se recoge al final, plegado; si cambia, vuelve a su sitio marcado como <em>Actualizado</em>. Esa memoria solo se guarda en tu dispositivo. Todo lo demás del día está en <em>El resto del día</em>, de lo más reciente a lo más antiguo.</p>
+
       <h2>Niveles de prueba</h2>
-      <table class="method-table">
-        <thead>
-          <tr>
-            <th>Nivel</th>
-            <th>Qué respalda</th>
-            <th>Ejemplo</th>
-          </tr>
-        </thead>
+      <table>
+        <thead><tr><th>Nivel</th><th>Qué respalda</th><th>Ejemplo</th></tr></thead>
         <tbody>
-          <tr>
-            <td>A · Primaria competente</td>
-            <td>Fuente con autoridad directa sobre el hecho concreto</td>
-            <td>BOE, Congreso, INE, AEMET, Adif sobre su servicio</td>
-          </tr>
-          <tr>
-            <td>B · Información propia</td>
-            <td>Medio o agencia que informa de primera mano</td>
-            <td>Corresponsalía, documento obtenido por la redacción</td>
-          </tr>
-          <tr>
-            <td>C · Reproducción</td>
-            <td>Reescritura de teletipo o cita de fuentes anónimas</td>
-            <td>Múltiples medios reproduciendo un mismo despacho</td>
-          </tr>
-          <tr>
-            <td>D · Sin verificar</td>
-            <td>Rumores o cuentas no oficiales</td>
-            <td>Solo señal de radar temprano, nunca publicación directa</td>
-          </tr>
+          <tr><td>A · Primaria competente</td><td>Fuente con autoridad directa sobre el hecho</td><td>BOE, INE, AEMET, Adif sobre su servicio</td></tr>
+          <tr><td>B · Información propia</td><td>Medio o agencia que informa de primera mano</td><td>Corresponsalía, documento obtenido por la redacción</td></tr>
+          <tr><td>C · Reproducción</td><td>Reescritura de teletipo o fuentes anónimas</td><td>Varios medios reproduciendo un mismo despacho</td></tr>
+          <tr><td>D · Sin verificar</td><td>Rumores o cuentas no oficiales</td><td>Solo señal de radar, nunca publicación</td></tr>
         </tbody>
       </table>
 
-      <h2>Regla de titular y estados</h2>
-      <p>
-        El titular y el resumen solo afirman hechos confirmados mediante una prueba primaria competente o dos informaciones propias independientes. Cuando una afirmación procede de una sola fuente se atribuye expresamente en el texto, y cuando existen versiones incompatibles se recogen ambas con enlace al original.
-      </p>
+      <h2>Regla de titular</h2>
+      <p>El titular y el resumen solo afirman lo confirmado por una prueba primaria competente o por dos informaciones propias independientes. Lo que procede de una sola fuente se atribuye; si hay versiones incompatibles, se recogen ambas con enlace al original.</p>
 
       <h2>Cada cuánto se actualiza</h2>
-      <p>
-        Cada pocos minutos se consultan las fuentes rápidas (agencias, avisos oficiales, radio y televisión públicas) sin usar ningún modelo de lenguaje. Cada media hora se elabora una edición completa con todas las fuentes, y a mitad de cada media hora se incorporan las novedades de las fuentes rápidas. Ante un acontecimiento crítico, su ficha se actualiza cada pocos minutos hasta que deja de haber novedades.
-      </p>
-      <p>
-        La importancia de cada historia no depende de clics ni de redes sociales: combina a cuánta gente afecta, si algo cambia de verdad, cuántos orígenes independientes la cuentan, si hay que hacer algo pronto y cuánto hace de su última novedad.
-      </p>
-    </main>
-  `;
+      <p>Cada pocos minutos se consultan las fuentes rápidas sin usar ningún modelo de lenguaje. Cada media hora se elabora una edición completa, y a mitad de cada media hora se incorporan las novedades de las fuentes rápidas. Ante un acontecimiento crítico, su ficha se actualiza cada pocos minutos.</p>
+    </article>`;
 }
 
 /* --------------------------------------------------------------------------
-   Routing (hash-based so every story has a shareable link and «atrás» works)
+   Routing — hash based: shareable links, «atrás» works, list scroll is kept
    -------------------------------------------------------------------------- */
 
 function parseRoute(hash) {
   const path = decodeURIComponent((hash || "").replace(/^#\/?/, ""));
-  if (path.startsWith("historia/")) return { view: "article", section: state.route.section, storyId: path.slice(9) };
-  if (path.startsWith("story/")) return { view: "article", section: state.route.section, storyId: path.slice(6) };
-  if (path.startsWith("seccion/")) {
-    const label = SECTION_BY_SLUG[path.slice(8)];
-    return { view: "front", section: label || "Portada", storyId: null };
-  }
-  if (path === "como-se-elabora") return { view: "method", section: state.route.section, storyId: null };
-  return { view: "front", section: "Portada", storyId: null };
+  if (path.startsWith("historia/")) return { view: "story", list: state.listContext.list, storyId: path.slice(9) };
+  if (path.startsWith("story/")) return { view: "story", list: state.listContext.list, storyId: path.slice(6) };
+  if (path.startsWith("seccion/")) return { view: "list", list: SECTION_BY_SLUG[path.slice(8)] || "Portada", storyId: null };
+  if (path === "dia") return { view: "list", list: "Día", storyId: null };
+  if (path === "como-se-elabora") return { view: "method", list: state.listContext.list, storyId: null };
+  return { view: "list", list: "Portada", storyId: null };
 }
 
-function render() {
+function render({ restoreScroll = false } = {}) {
   if (!state.data) return;
-  setActiveTabs();
-  renderDateline();
-  if (state.route.view === "article") {
-    renderArticlePage();
-  } else if (state.route.view === "method") {
-    renderMethodPage();
+  const r = state.route;
+  if (r.view === "story") {
+    showStory(r.storyId);
+  } else if (r.view === "method") {
+    renderMethod();
   } else {
-    document.title =
-      state.route.section === "Portada" ? "Portada · Actualidad verificada" : `${state.route.section} · Portada`;
-    renderFrontPage();
+    document.title = r.list === "Portada" ? "Portada · Actualidad verificada" : `${LIST_LABELS[r.list] || r.list} · Portada`;
+    if (r.list === "Portada") renderFront();
+    else if (r.list === "Día") renderWholeDay();
+    else renderSection(r.list);
+  }
+  renderHeader();
+  if (restoreScroll) {
+    const saved = r.view === "list" ? state.scrollByHash[state.currentHash] : 0;
+    window.scrollTo({ top: saved || 0, behavior: "instant" });
   }
 }
 
 function onRouteChange() {
+  // Remember where the reader was in the list they are leaving
+  if (state.route.view === "list") state.scrollByHash[state.currentHash] = window.scrollY;
+
+  state.currentHash = location.hash || "#";
   state.route = parseRoute(location.hash);
-  if (state.route.view === "front") {
-    state.lastListHash = location.hash || "#";
-    // Arriving at a list is the natural moment to show a pending edition
-    if (state.pending) {
-      state.data = state.pending;
-      state.pending = null;
-      hideUpdateBar();
-    }
+  if (state.route.view === "list") {
+    state.lastListHash = state.currentHash;
+    if (state.route.list !== "Día") state.dayExpanded = false;
+    if (state.pending) applyPending();
   }
-  render();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  render({ restoreScroll: true });
+  appRoot.focus({ preventScroll: true });
 }
 
 window.addEventListener("hashchange", onRouteChange);
 
-sectionTabs.forEach((tab) => {
-  tab.addEventListener("click", () => {
-    const target = sectionHref(tab.dataset.section);
-    if (location.hash === target || (target === "#" && !location.hash)) {
-      onRouteChange();
-    } else {
-      location.hash = target;
-    }
-  });
+document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-expand-day]")) {
+    state.dayExpanded = true;
+    const y = window.scrollY;
+    render();
+    window.scrollTo({ top: y, behavior: "instant" });
+  }
+  if (event.target.closest("[data-apply-edition]") && state.pending) {
+    applyPending();
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 });
 
 window.addEventListener(
   "scroll",
   () => {
-    headerEl.classList.toggle("is-scrolled", window.scrollY > 36);
+    headerEl.classList.toggle("is-scrolled", window.scrollY > 8);
   },
   { passive: true }
 );
 
 /* --------------------------------------------------------------------------
-   Living edition: polling, update bar and offline state
+   Living edition: polling, update bar, offline
    -------------------------------------------------------------------------- */
 
 async function fetchEdition() {
-  // «no-cache» revalidates with the server's ETag, so an unchanged edition costs a 304
   const res = await fetch("/api/edition", { cache: "no-cache", headers: { Accept: "application/json" } });
   if (!res.ok) {
     const err = new Error(`HTTP ${res.status}`);
@@ -899,44 +724,24 @@ async function fetchEdition() {
   return res.json();
 }
 
-function countUpdatedStories(previous, next) {
-  if (!previous) return 0;
-  const sinceMs = Date.parse(previous.publishedAtIso);
-  const stories = [...next.featured, ...next.compact.map((c) => next.storiesById?.[c.id]).filter(Boolean)];
-  return stories.filter((s) => s.updatedAtIso && Date.parse(s.updatedAtIso) > sinceMs).length;
-}
-
-function hideUpdateBar() {
-  if (!updateBarEl) return;
+function applyPending() {
+  state.data = state.pending;
+  state.pending = null;
+  state.storyCache = {}; // stories may have changed in the new edition
   updateBarEl.hidden = true;
   updateBarEl.innerHTML = "";
 }
 
 function showUpdateBar(next) {
-  if (!updateBarEl) return;
-  const changed = countUpdatedStories(state.data, next);
-  const detail = changed > 0 ? ` · ${changed} ${changed === 1 ? "historia con novedades" : "historias con novedades"}` : "";
+  const since = Date.parse(state.data.publishedAtIso);
+  const all = [...next.featured, ...next.compact.map((c) => next.storiesById?.[c.id]).filter(Boolean), ...(next.day || [])];
+  const changed = all.filter((s) => Date.parse(s.updatedAtIso || "") > since).length;
   updateBarEl.innerHTML = `
-    <span class="tabular">Nueva edición de las ${escapeHtml(next.editionTime)}${escapeHtml(detail)}</span>
-    <button type="button" class="update-bar-action" data-apply-edition="true">Ver ahora</button>
-  `;
+    <span class="tabular">Nueva edición de las ${esc(next.editionTime)}${
+      changed ? ` · ${plural(changed, "historia con novedades", "historias con novedades")}` : ""
+    }</span>
+    <button type="button" data-apply-edition>Ver ahora</button>`;
   updateBarEl.hidden = false;
-}
-
-function applyEdition(next) {
-  state.data = next;
-  state.pending = null;
-  hideUpdateBar();
-  render();
-}
-
-function canApplySilently() {
-  return (
-    document.visibilityState === "visible" &&
-    state.route.view === "front" &&
-    window.scrollY <= AUTO_APPLY_MAX_SCROLL &&
-    !document.querySelector("details[open]")
-  );
 }
 
 async function checkForNewEdition() {
@@ -945,50 +750,41 @@ async function checkForNewEdition() {
     const next = await fetchEdition();
     if (state.offline) {
       state.offline = false;
-      renderDateline();
+      renderHeader();
     }
     if (next.editionId === state.data.editionId) return;
-    if (canApplySilently()) {
-      applyEdition(next);
+    const quiet =
+      document.visibilityState === "visible" &&
+      state.route.view === "list" &&
+      window.scrollY <= AUTO_APPLY_MAX_SCROLL &&
+      !document.querySelector("details[open]");
+    state.pending = next;
+    if (quiet) {
+      applyPending();
+      render();
     } else {
-      state.pending = next;
       showUpdateBar(next);
     }
   } catch {
     if (!state.offline) {
       state.offline = true;
-      renderDateline();
+      renderHeader();
     }
   }
 }
 
-document.addEventListener("click", (event) => {
-  const apply = event.target.closest("[data-apply-edition]");
-  if (apply && state.pending) {
-    applyEdition(state.pending);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-});
-
-let pollTimer = null;
-function startPolling() {
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    if (document.visibilityState === "visible") checkForNewEdition();
-  }, POLL_INTERVAL_MS);
-}
-
+setInterval(() => {
+  if (document.visibilityState === "visible") checkForNewEdition();
+}, POLL_INTERVAL_MS);
+setInterval(renderHeader, CLOCK_INTERVAL_MS);
 document.addEventListener("visibilitychange", () => {
-  // Returning to the tab (or reopening the installed PWA) checks right away
   if (document.visibilityState === "visible") checkForNewEdition();
 });
 window.addEventListener("online", checkForNewEdition);
 window.addEventListener("offline", () => {
   state.offline = true;
-  renderDateline();
+  renderHeader();
 });
-
-setInterval(renderDateline, CLOCK_INTERVAL_MS);
 
 /* --------------------------------------------------------------------------
    Bootstrap
@@ -996,20 +792,15 @@ setInterval(renderDateline, CLOCK_INTERVAL_MS);
 
 function renderLoadError(noEditionYet) {
   appRoot.innerHTML = `
-    <main class="broadsheet">
-      <section class="edition-end edition-end-flat">
-        <div class="edition-end-rule" aria-hidden="true"></div>
-        <p class="edition-end-title">${
-          noEditionYet ? "Todavía no hay ninguna edición publicada" : "No se pudo cargar la edición actual"
-        }</p>
-        <p class="edition-end-copy">${
-          noEditionYet
-            ? "La primera edición se publicará en cuanto se completen la recogida y la verificación de fuentes."
-            : "Comprueba tu conexión e inténtalo de nuevo en unos minutos."
-        }</p>
-      </section>
-    </main>`;
-  if (datelineEl) datelineEl.textContent = noEditionYet ? "Preparando la primera edición" : "Sin conexión";
+    <div class="empty">
+      <p>${noEditionYet ? "Todavía no hay ninguna edición publicada" : "No se pudo cargar la edición actual"}</p>
+      <small>${
+        noEditionYet
+          ? "La primera edición se publicará en cuanto se completen la recogida y la verificación de fuentes."
+          : "Comprueba tu conexión e inténtalo de nuevo en unos minutos."
+      }</small>
+    </div>`;
+  if (freshnessEl) freshnessEl.textContent = noEditionYet ? "Preparando la primera edición" : "Sin conexión";
 }
 
 let visitContextComputed = false;
@@ -1019,27 +810,25 @@ async function bootstrap() {
     computeVisitContext();
     visitContextComputed = true;
   }
+  state.currentHash = location.hash || "#";
   state.route = parseRoute(location.hash);
-  if (state.route.view === "front") state.lastListHash = location.hash || "#";
+  if (state.route.view === "list") state.lastListHash = state.currentHash;
 
   try {
     state.data = await fetchEdition();
   } catch (err) {
     renderLoadError(err && err.status === 503);
-    // Keep trying: the first edition may be minutes away
     setTimeout(bootstrap, err && err.status === 503 ? 60 * 1000 : 30 * 1000);
     return;
   }
-
+  // Deep link to a story: the pager follows «Lo importante»
+  if (state.route.view !== "list") state.listContext.ids = frontStories().map((s) => s.id);
   render();
-  startPolling();
 }
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // The app works without offline support
-    });
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
 

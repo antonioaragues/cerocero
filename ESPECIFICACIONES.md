@@ -123,6 +123,12 @@ El LLM asigna una categoría a cada señal con una rúbrica fija y la puntuació
 - Fuera de alcance: Deportes.
 - Las noticias autonómicas entran en Nacional solo si su impacto lo justifica.
 
+**Política de la lista (qué se ve y en qué orden):**
+- **Lo importante.** Es la lista de portada, ordenada por importancia (§3.5) y con hasta unas 20 historias. Solo entran las que han tenido novedades en las últimas 24 horas. La rotación es automática: una historia sin novedades pierde peso hasta salir, y una nueva sube por su importancia, no por ser nueva.
+- **Lo ya leído.** Una historia que el lector abrió en una visita anterior y que no ha cambiado desde entonces se pliega al final, en «Ya leídas». Si cambia, vuelve a su sitio marcada como *Actualizado*. Las historias aparecidas desde la última visita se marcan como *Nuevo*. Dentro de una misma visita la lista no se reordena; lo leído solo se atenúa.
+- **El resto del día.** Debajo de «Estás al día» aparece todo lo demás con novedades en las últimas 24 horas que no está en la lista principal, incluidas las historias que han salido de ella, en orden cronológico inverso. La vista «Todo el día» reúne ambas listas por orden de hora.
+- **Navegación.** La ficha conserva la misma cabecera y columna que la lista e incluye «Anterior / Siguiente» dentro de la lista de la que se viene. Al volver, se recupera la posición de lectura.
+
 **Bloque «Desde tu última visita»:**
 - Una frase por historia destacada con su novedad sustancial.
   - La novedad se calcula de forma determinista como diferencia entre el estado de las afirmaciones en la última visita y el actual. El LLM solo redacta la frase.

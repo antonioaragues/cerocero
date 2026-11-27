@@ -3,6 +3,7 @@ import type {
   EditionAlertView,
   EditionClaimView,
   EditionCompactView,
+  EditionDayItem,
   EditionSnapshot,
   EditionStoryView,
   EvidenceLevel,
@@ -306,6 +307,7 @@ export async function buildEditionSnapshotFromD1(
   collect(ranked.featured);
   collect(ranked.compact);
   Object.values(ranked.sections).forEach(collect);
+  collect(ranked.day);
 
   const storiesById: Record<string, EditionStoryView> = {};
   for (const id of neededIds) {
@@ -340,6 +342,20 @@ export async function buildEditionSnapshotFromD1(
       isLive: story.isLive,
     };
   });
+
+  const day: EditionDayItem[] = ranked.day
+    .map((e) => storiesById[e.id])
+    .filter((story): story is EditionStoryView => Boolean(story))
+    .map((story) => ({
+      id: story.id,
+      section: story.section,
+      headline: story.headline,
+      summary: story.summary,
+      meta: story.meta,
+      updatedAt: story.updatedAt,
+      updatedAtIso: story.updatedAtIso ?? "",
+      isLive: story.isLive,
+    }));
 
   const sections: Partial<Record<SectionLabel, string[]>> = {};
   for (const [slug, list] of Object.entries(ranked.sections) as Array<[SectionSlug, RankedEvent[]]>) {
@@ -387,6 +403,7 @@ export async function buildEditionSnapshotFromD1(
     featured,
     compact,
     sections,
+    day,
     storiesById,
   };
 }
