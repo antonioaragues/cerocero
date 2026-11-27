@@ -187,6 +187,18 @@ describe("front page corroboration rule", () => {
           confirmedCount: 0,
           signals: { impacto: "alto", consecuencia: "alto" },
         }),
+        event("uk-mortgages", {
+          section: "economia",
+          independentOrigins: 1,
+          confirmedCount: 0,
+          signals: { impacto: "alto", consecuencia: "alto" },
+        }),
+        event("one-rating", {
+          section: "nacional",
+          independentOrigins: 1,
+          confirmedCount: 0,
+          signals: { impacto: "alto", consecuencia: "medio" },
+        }),
         event("corroborated", { section: "internacional", independentOrigins: 2, confirmedCount: 0 }),
       ],
       NOW
@@ -194,6 +206,9 @@ describe("front page corroboration rule", () => {
     const front = [...ranked.featured, ...ranked.compact].map((e) => e.id);
     expect(front).not.toContain("tigre");
     expect(front).toContain("major-single");
+    // Thematic sections need corroboration; hard news needs both ratings high
+    expect(front).not.toContain("uk-mortgages");
+    expect(front).not.toContain("one-rating");
     expect(front).toContain("corroborated");
     expect(ranked.sections.internacional.map((e) => e.id)).toContain("tigre");
   });

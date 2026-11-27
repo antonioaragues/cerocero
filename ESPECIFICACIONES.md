@@ -114,7 +114,7 @@ El LLM asigna una categoría a cada señal con una rúbrica fija y la puntuació
 - Lista única ordenada por importancia (§3.5), con temas mezclados.
 - Máximo unas 20 historias.
 - Solo entran las historias que superan un umbral de importancia.
-- Una historia contada por un único medio y sin nada confirmado solo entra en portada si su impacto es alto. Si no, se queda en su sección hasta que la respalde otro origen o una fuente oficial.
+- Una historia contada por un único medio y sin nada confirmado solo entra en portada si es de Nacional o Internacional y tiene a la vez impacto y consecuencia altos. Si no, se queda en su sección hasta que la respalde otro origen o una fuente oficial.
 
 **Secciones.** Son filtros o pestañas, cada una con su propia lista ordenada por importancia.
 - Prototipo: Nacional, Internacional, Economía, Tecnología, Ciencia (incluye salud, clima y medio ambiente) y Cultura.

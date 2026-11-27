@@ -87,11 +87,14 @@ export function scoreEvent(event: RankableEvent, nowMs: number): RankedEvent {
 
 /**
  * The front page is a short list (§4.1): a story told by one outlet with nothing confirmed only
- * gets there when its impact is high. Otherwise it stays in its section until another origin or an
- * official source backs it.
+ * gets there when it is hard news (Nacional, Internacional) with both impact and consequence high.
+ * Otherwise it stays in its section until another origin or an official source backs it.
  */
 export function isCorroboratedOrMajor(e: RankableEvent): boolean {
-  return e.independentOrigins >= 2 || e.confirmedCount > 0 || e.signals?.impacto === "alto";
+  if (e.independentOrigins >= 2 || e.confirmedCount > 0) return true;
+  // The single-source exception is for hard news only; thematic stories need corroboration
+  if (e.section !== "nacional" && e.section !== "internacional") return false;
+  return e.signals?.impacto === "alto" && e.signals?.consecuencia === "alto";
 }
 
 function byScoreThenRecency(a: RankedEvent, b: RankedEvent): number {
