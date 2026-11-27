@@ -183,10 +183,7 @@ export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
           { name: "ABC", detail: "Teletipo de Europa Press", url: "https://www.abc.es" },
         ],
       },
-      related: [
-        "Renfe aplica servicios mínimos del 75% en Cercanías Madrid durante el paro parcial de mañana",
-        "El traspaso de gestión de Rodalies inicia su fase de inventario técnico en diciembre",
-      ],
+      related: [],
     },
     {
       id: "ipc-noviembre",
@@ -287,7 +284,12 @@ export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
           { name: "COPE", detail: "Teletipo de EFE", url: "https://www.cope.es" },
         ],
       },
-      related: ["El Banco de España eleva tres décimas su previsión de crecimiento para este ejercicio"],
+      related: [
+        {
+          id: "banco-espana-pib",
+          headline: "El Banco de España eleva tres décimas su previsión de crecimiento para este ejercicio",
+        },
+      ],
     },
     {
       id: "ue-plataformas",
@@ -509,7 +511,12 @@ export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
           { name: "COPE", detail: "Teletipo de Europa Press", url: "https://www.cope.es" },
         ],
       },
-      related: ["El IPC se modera al 2,4% en noviembre por el abaratamiento de la electricidad"],
+      related: [
+        {
+          id: "ipc-noviembre",
+          headline: "El IPC se modera al 2,4% en noviembre por el abaratamiento de la electricidad",
+        },
+      ],
     },
   ],
 

@@ -2,10 +2,18 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#121413" />
+  <meta
+    name="description"
+    content="Portada finita de actualidad en español: hechos confirmados, declaraciones atribuidas y cuestiones abiertas, con cada afirmación enlazada a su fuente."
+  />
   <title>Portada · Actualidad verificada</title>
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Portada" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -16,17 +24,17 @@
 </head>
 <body>
   <div class="edition-top">
-    <span class="tabular" id="edition-dateline">Cargando edición…</span>
+    <span class="tabular" id="edition-dateline" aria-live="polite">Cargando edición…</span>
     <div class="edition-top-controls">
       <span class="tabular" id="edition-sources-count"></span>
-      <button type="button" class="header-meta-link" data-open-method="true">Cómo se elabora</button>
+      <a class="header-meta-link" href="#como-se-elabora">Cómo se elabora</a>
     </div>
   </div>
 
   <header class="site-header" id="site-header">
     <div class="header-inner">
       <div class="header-top-row">
-        <a href="#portada" class="masthead-brand" data-back-front="true">Portada</a>
+        <a href="#" class="masthead-brand">Portada</a>
         <span class="mobile-updated tabular" id="mobile-edition-time">Edición</span>
       </div>
 
@@ -55,6 +63,7 @@
         </ul>
       </nav>
     </div>
+    <div class="edition-update-bar" id="edition-update-bar" role="status" aria-live="polite" hidden></div>
   </header>
 
   <div id="app-root"></div>

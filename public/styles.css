@@ -1539,3 +1539,135 @@ a:hover .media-frame-4x3 img {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   Living edition: update bar, live marker, freshness (§4.1 «varias veces al día»)
+   ========================================================================== */
+
+.edition-update-bar {
+  max-width: var(--measure-grid);
+  margin: 0 auto;
+  padding: 0.55rem 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  border-top: 1px solid var(--rule-hairline);
+  border-bottom: 1px solid var(--rule-ink);
+  background-color: var(--bg-page);
+  animation: update-bar-in var(--dur-med) var(--ease-out);
+}
+
+.edition-update-bar[hidden] {
+  display: none;
+}
+
+.update-bar-action {
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.update-bar-action:hover,
+.update-bar-action:focus-visible {
+  color: var(--accent-hover);
+}
+
+@keyframes update-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* «En directo»: text marker in the single accent (carmine stays reserved for Avisos) */
+.live-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.live-tag::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-radius: 50%;
+  background-color: currentColor;
+  animation: live-pulse 2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.edition-end-flat {
+  border-top: 0;
+  margin-top: 2rem;
+}
+
+.edition-end-next {
+  margin-top: 0.35rem;
+}
+
+.back-section {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.back-section:hover,
+.back-section:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+a.timeline-proof {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--rule-hairline);
+  text-underline-offset: 0.2em;
+}
+
+a.timeline-proof:hover,
+a.timeline-proof:focus-visible {
+  color: var(--accent);
+}
+
+.rail-update-link .rail-update-topic {
+  display: block;
+  margin-bottom: 0.1rem;
+}
+
+@media (max-width: 640px) {
+  .edition-update-bar {
+    padding: 0.55rem 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-tag::before,
+  .edition-update-bar {
+    animation: none;
+  }
+}

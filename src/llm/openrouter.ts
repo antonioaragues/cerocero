@@ -10,6 +10,7 @@ export interface OpenRouterJsonCallOptions<T extends z.ZodTypeAny> {
   jsonSchema: Record<string, unknown>;
   zodSchema: T;
   temperature?: number;
+  timeoutMs?: number;
 }
 
 const DEFAULT_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -51,6 +52,8 @@ export async function callOpenRouterJson<T extends z.ZodTypeAny>(
 
   const response = await fetch(endpoint, {
     method: "POST",
+    // A hung connection must fail fast so the Workflow step can retry instead of timing out
+    signal: AbortSignal.timeout(options.timeoutMs ?? (task === "drafting" ? 120_000 : 90_000)),
     headers: {
       Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
       "Content-Type": "application/json",

@@ -13,17 +13,35 @@ const LEVEL_POINTS: Record<SignalLevel, number> = {
 };
 
 export const IMPORTANCE_WEIGHTS = {
-  impacto: 30,
-  consecuencia: 26,
-  cobertura: 18,
-  utilidadInmediata: 16,
-  actividad: 10,
+  impacto: 28,
+  consecuencia: 24,
+  cobertura: 26,
+  utilidadInmediata: 14,
+  actividad: 12,
   halfLifeHours: 12,
-  penaltyNoConfirmedClaim: 18,
+  penaltyNoConfirmedClaim: 16,
   penaltyStatementOnlyControversy: 16,
+  /** Extra penalty for a story told by a single origin with nothing confirmed */
+  penaltySingleUnconfirmedOrigin: 10,
   frontPageThreshold: 26,
+  /** Minimum score for a story to be shown with a summary in «Destacadas» (§4.1) */
+  featuredThreshold: 48,
   alertUtilidadThreshold: 12,
 } as const;
+
+/** Event categories allowed in the «Avisos» ribbon (§4.1). */
+const ALERT_ELIGIBLE_CATEGORIES = new Set([
+  "meteorologia",
+  "transporte",
+  "huelga",
+  "emergencia",
+  "salud_publica",
+  "suministros",
+]);
+
+export function isAlertEligibleCategory(category: string | null | undefined): boolean {
+  return Boolean(category && ALERT_ELIGIBLE_CATEGORIES.has(category));
+}
 
 export function computeImportanceScore(signals: ImportanceSignals): ImportanceBreakdown {
   const impacto = LEVEL_POINTS[signals.impacto] * IMPORTANCE_WEIGHTS.impacto;
@@ -50,6 +68,9 @@ export function computeImportanceScore(signals: ImportanceSignals): ImportanceBr
   if (signals.isStatementOnlyControversy) {
     penalizacion += IMPORTANCE_WEIGHTS.penaltyStatementOnlyControversy;
   }
+  if (signals.independentOrigins <= 1 && !signals.hasConfirmedClaim) {
+    penalizacion += IMPORTANCE_WEIGHTS.penaltySingleUnconfirmedOrigin;
+  }
 
   const rawScore = impacto + consecuencia + cobertura + utilidadInmediata + actividad - penalizacion;
   const score = Math.max(0, Math.round(rawScore * 10) / 10);
@@ -60,6 +81,7 @@ export function computeImportanceScore(signals: ImportanceSignals): ImportanceBr
     qualifiesForAlert:
       signals.utilidadInmediata === "alto" &&
       signals.hasConfirmedClaim &&
+      isAlertEligibleCategory(signals.alertCategory) &&
       utilidadInmediata >= IMPORTANCE_WEIGHTS.alertUtilidadThreshold,
     components: {
       impacto: Math.round(impacto * 10) / 10,

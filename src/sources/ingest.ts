@@ -35,7 +35,7 @@ export async function fetchSourceFeed(
   try {
     const response = await fetch(source.feedUrl, {
       headers,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (response.status === 304) {

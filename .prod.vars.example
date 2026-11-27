@@ -1,0 +1,7 @@
+# Secrets for production. Copy to .prod.vars (never commit it) and run `npm run deploy`.
+# Set a monthly spending cap on this OpenRouter key (§10).
+OPENROUTER_API_KEY=sk-or-v1-replace-me
+# Long random value; protects /api/admin/* (e.g. `openssl rand -hex 32`)
+ADMIN_TOKEN=replace-me
+# Optional: route OpenRouter calls through Cloudflare AI Gateway
+# AI_GATEWAY_OPENROUTER_URL=https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY_ID>/openrouter/v1/chat/completions

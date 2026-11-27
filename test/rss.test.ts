@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectWireOrigin, isNonNewsNoise, parseFeedXml } from "../src/sources/rss.ts";
+import { decodeHtmlEntities, detectWireOrigin, isNonNewsNoise, parseFeedXml } from "../src/sources/rss.ts";
 
 describe("parseFeedXml & detectWireOrigin", () => {
   it("parses RSS 2.0 items and detects EFE wire attribution", () => {
@@ -44,6 +44,24 @@ describe("parseFeedXml & detectWireOrigin", () => {
     expect(detectWireOrigin("MADRID, 26 (EUROPA PRESS) El Consejo aprueba...")).toBe(
       "wire:europa-press"
     );
+  });
+
+  it("decodes named, numeric and double-encoded HTML entities from Spanish feeds", () => {
+    expect(decodeHtmlEntities("Feij&oacute;o &ldquo;no&rdquo; &iquest;Qu&eacute;? &ntilde; &Uuml;")).toBe(
+      "Feijóo “no” ¿Qué? ñ Ü"
+    );
+    expect(decodeHtmlEntities("Espa&amp;ntilde;a &#8364; &#x20AC;")).toBe("España € €");
+    expect(decodeHtmlEntities("&unknown; stays")).toBe("&unknown; stays");
+  });
+
+  it("keeps verbatim quotes verifiable after decoding entity-encoded descriptions", () => {
+    const xml = `<rss><channel><item>
+      <title>Sánchez y Feijóo debaten</title>
+      <link>https://example.es/debate</link>
+      <description>&lt;p&gt;El presidente del Gobierno asegur&amp;oacute; que &amp;ldquo;hay una oportunidad&amp;rdquo;.&lt;/p&gt;</description>
+    </item></channel></rss>`;
+    const [parsed] = parseFeedXml(xml);
+    expect(parsed?.summary).toBe("El presidente del Gobierno aseguró que “hay una oportunidad”.");
   });
 
   it("filters out memes, polls and non-news noise deterministically", () => {

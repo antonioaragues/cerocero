@@ -2,69 +2,84 @@ import { WorkflowEntrypoint, WorkflowStep } from "cloudflare:workers";
 import type { WorkflowEvent } from "cloudflare:workers";
 import type { Env, LiveEventWorkflowParams } from "../types.ts";
 import { getSourcesByTier } from "../sources/catalog.ts";
-import { fetchSourceFeed } from "../sources/ingest.ts";
-import {
-  expireStaleLiveEvents,
-  getSourceFetchHeaders,
-  storeIngestedDocument,
-  updateSourceFetchState,
-} from "../db/repository.ts";
+import { expireStaleLiveEvents } from "../db/repository.ts";
+import { planClusters } from "../pipeline/cluster.ts";
+import { extractAndPersistClusters } from "../pipeline/extract.ts";
+import { draftEvents } from "../pipeline/draft.ts";
+import { publishCurrentEdition } from "../pipeline/publish.ts";
+
+const RETRY = {
+  retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
+  timeout: "6 minutes",
+} as const;
+
+/** Radar documents fetched within this window are considered by a focused update. */
+const LOOKBACK_MINUTES = 20;
 
 /**
- * Focused 3-5 minute Live / Critical Event Workflow (§7).
- * Re-polls only radar-tier official/agency/breaking sources for an active breaking event
- * and cools down automatically after 60-90 minutes without substantial updates.
+ * Focused update (§7 «En vivo / Crítico» and mid-edition refresh).
+ *
+ * The 3-minute radar tick has already downloaded the fast sources (agencies, official alerts,
+ * radio/TV). This workflow processes only those fresh radar documents: it clusters them against
+ * the active events, extracts and verifies claims, redrafts only what changed and republishes the
+ * edition. When nothing new arrived it costs zero LLM calls.
  */
 export class LiveEventWorkflow extends WorkflowEntrypoint<Env, LiveEventWorkflowParams> {
   async run(event: WorkflowEvent<LiveEventWorkflowParams>, step: WorkflowStep) {
-    const { eventId, reason, startedAt } = event.payload;
+    const { reason, startedAt, eventIds } = event.payload;
 
-    const radarCheck = await step.do("poll-radar-sources-for-live-event", async () => {
-      const radarSources = getSourcesByTier("radar");
-      let newlyStored = 0;
+    const clustered = await step.do("cluster-fresh-radar-documents", RETRY, async () =>
+      planClusters(this.env, {
+        sourceIds: getSourcesByTier("radar").map((s) => s.id),
+        fetchedSinceIso: new Date(Date.now() - LOOKBACK_MINUTES * 60 * 1000).toISOString(),
+        docLimit: 30,
+        maxPerSource: 5,
+        maxClusters: 6,
+        docsPerCluster: 3,
+      })
+    );
 
-      const results = await Promise.all(
-        radarSources.map(async (source) => {
-          const prev = await getSourceFetchHeaders(this.env.DB, source.id);
-          const fetched = await fetchSourceFeed(source, prev);
-          await updateSourceFetchState(
-            this.env.DB,
-            source.id,
-            fetched.etag,
-            fetched.lastModified
-          );
-          return fetched;
-        })
-      );
+    const extracted = await step.do("extract-and-persist", RETRY, async () =>
+      extractAndPersistClusters(this.env, clustered.plannedClusters, { maxDrafts: 6 })
+    );
 
-      for (const res of results) {
-        if (res.status !== "modified") continue;
-        for (const item of res.items.slice(0, 5)) {
-          const stored = await storeIngestedDocument(this.env, res.source, item);
-          if (stored.inserted) {
-            newlyStored += 1;
-          }
-        }
-      }
+    const drafted = await step.do("draft-changed-events", RETRY, async () =>
+      draftEvents(
+        this.env,
+        extracted.eventsNeedingDraft.map((e) => e.eventId)
+      )
+    );
 
-      return {
-        radarSourcesChecked: radarSources.length,
-        newlyStored,
-      };
-    });
+    const cooldown = await step.do("evaluate-live-cooldown", async () => ({
+      expired: await expireStaleLiveEvents(this.env.DB),
+    }));
 
-    const cooldown = await step.do("evaluate-live-cooldown", async () => {
-      const expired = await expireStaleLiveEvents(this.env.DB);
-      return { expired };
-    });
+    // Republish only when something actually changed for the reader
+    const changed = drafted.draftedCount > 0 || cooldown.expired > 0;
+    const publication = changed
+      ? await step.do("publish-edition-snapshot", RETRY, async () =>
+          publishCurrentEdition(this.env, { refreshLongGap: false, startedAtIso: startedAt })
+        )
+      : { mode: "unchanged" as const, editionId: null };
 
     return {
       ok: true,
-      eventId,
       reason,
       startedAt,
-      radarCheck,
+      liveEventIds: eventIds,
+      clustered: {
+        plannedClusters: clustered.plannedClusters.length,
+        documentsConsidered: clustered.documentsConsidered,
+        skippedReason: clustered.skippedReason,
+      },
+      extracted: {
+        docsExtracted: extracted.docsExtracted,
+        verifiedClaimsCount: extracted.verifiedClaimsCount,
+        liveModeActivated: extracted.liveModeActivated,
+      },
+      drafted,
       cooldown,
+      publication,
     };
   }
 }

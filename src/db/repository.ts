@@ -1,12 +1,10 @@
 import type {
   ClaimKind,
   ClaimState,
-  EditionAlertView,
-  EditionClaimView,
-  EditionCompactView,
   EditionSnapshot,
   EditionStoryView,
   Env,
+  EventSignals,
   EvidenceInput,
   EvidenceLevel,
   EvidenceStance,
@@ -24,52 +22,37 @@ import {
 } from "../verification/rules.ts";
 import {
   computeImportanceScore,
-  IMPORTANCE_WEIGHTS,
   shouldActivateLiveMode,
 } from "../verification/scoring.ts";
 
 /**
- * D1 + R2 + KV editorial persistence and dynamic EditionSnapshot builder.
+ * D1 + R2 + KV editorial persistence.
  */
 
-const SECTION_LABELS: Record<SectionSlug, string> = {
-  nacional: "Nacional",
-  internacional: "Internacional",
-  economia: "Economía",
-};
-
-function formatTimeMadrid(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "00:00";
-  return new Intl.DateTimeFormat("es-ES", {
-    timeZone: "Europe/Madrid",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
-function formatDateMadrid(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return "";
-  const formatted = new Intl.DateTimeFormat("es-ES", {
-    timeZone: "Europe/Madrid",
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(date);
-  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-}
-
 export async function seedSourceCatalog(db: D1Database): Promise<void> {
+  // Upsert so catalog fixes (feed URLs, tiers, levels) reach existing databases on the next run
   const stmt = db.prepare(
-    `INSERT OR IGNORE INTO sources
-      (id, name, kind, default_level, section_hint, language, feed_url, site_url, tier, is_paywalled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO sources
+      (id, name, kind, default_level, section_hint, language, feed_url, site_url, tier, is_paywalled, enabled)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       kind = excluded.kind,
+       default_level = excluded.default_level,
+       section_hint = excluded.section_hint,
+       language = excluded.language,
+       feed_url = excluded.feed_url,
+       site_url = excluded.site_url,
+       tier = excluded.tier,
+       is_paywalled = excluded.is_paywalled,
+       enabled = 1`
   );
 
-  await db.batch(
-    SOURCE_CATALOG.map((s) =>
+  const ids = SOURCE_CATALOG.map((s) => s.id);
+  const placeholders = ids.map(() => "?").join(", ");
+
+  await db.batch([
+    ...SOURCE_CATALOG.map((s) =>
       stmt.bind(
         s.id,
         s.name,
@@ -82,8 +65,10 @@ export async function seedSourceCatalog(db: D1Database): Promise<void> {
         s.tier,
         s.isPaywalled ? 1 : 0
       )
-    )
-  );
+    ),
+    // Sources removed from the catalog stop counting as active
+    db.prepare(`UPDATE sources SET enabled = 0 WHERE id NOT IN (${placeholders})`).bind(...ids),
+  ]);
 }
 
 export async function getSourceFetchHeaders(
@@ -105,16 +90,48 @@ export async function updateSourceFetchState(
   db: D1Database,
   sourceId: string,
   etag: string | null,
-  lastModified: string | null
+  lastModified: string | null,
+  outcome: { ok: boolean; error?: string } = { ok: true }
 ): Promise<void> {
+  const nowIso = new Date().toISOString();
   await db
     .prepare(
       `UPDATE sources
-       SET etag = ?, last_modified = ?, last_fetched_at = ?
+       SET etag = ?, last_modified = ?, last_fetched_at = ?,
+           last_success_at = CASE WHEN ? = 1 THEN ? ELSE last_success_at END,
+           last_error = CASE WHEN ? = 1 THEN NULL ELSE ? END
        WHERE id = ?`
     )
-    .bind(etag, lastModified, new Date().toISOString(), sourceId)
+    .bind(
+      etag,
+      lastModified,
+      nowIso,
+      outcome.ok ? 1 : 0,
+      nowIso,
+      outcome.ok ? 1 : 0,
+      outcome.error ?? "Error desconocido",
+      sourceId
+    )
     .run();
+}
+
+export interface SourceHealthRow {
+  id: string;
+  name: string;
+  tier: string;
+  last_fetched_at: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+}
+
+export async function getSourceHealth(db: D1Database): Promise<SourceHealthRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT id, name, tier, last_fetched_at, last_success_at, last_error
+       FROM sources WHERE enabled = 1 ORDER BY name`
+    )
+    .all<SourceHealthRow>();
+  return res.results ?? [];
 }
 
 export async function storeIngestedDocument(
@@ -189,11 +206,31 @@ export interface UnprocessedDocumentRow {
   image_caption: string | null;
 }
 
+/** Documents older than this are not news any more and never enter clustering (§2 «actualidad»). */
+export const MAX_DOCUMENT_AGE_HOURS = 36;
+
+export function documentFreshnessCutoffIso(nowMs: number = Date.now()): string {
+  return new Date(nowMs - MAX_DOCUMENT_AGE_HOURS * 60 * 60 * 1000).toISOString();
+}
+
 export async function getUnprocessedDocuments(
   db: D1Database,
   limit = 72,
-  maxPerSource = 5
+  maxPerSource = 5,
+  options: { sourceIds?: string[]; fetchedSinceIso?: string } = {}
 ): Promise<UnprocessedDocumentRow[]> {
+  const filters = ["d.processed = 0", "d.published_at >= ?"];
+  const params: unknown[] = [documentFreshnessCutoffIso()];
+
+  if (options.sourceIds && options.sourceIds.length > 0) {
+    filters.push(`d.source_id IN (${options.sourceIds.map(() => "?").join(", ")})`);
+    params.push(...options.sourceIds);
+  }
+  if (options.fetchedSinceIso) {
+    filters.push("d.fetched_at >= ?");
+    params.push(options.fetchedSinceIso);
+  }
+
   // Fetch a source-balanced slice using SQLite window function so one chatty source
   // or a single breaking event never starves international/economy/other outlets.
   const res = await db
@@ -205,7 +242,7 @@ export async function getUnprocessedDocuments(
                 ROW_NUMBER() OVER (PARTITION BY d.source_id ORDER BY d.published_at DESC) AS rn
          FROM documents d
          JOIN sources s ON s.id = d.source_id
-         WHERE d.processed = 0
+         WHERE ${filters.join(" AND ")}
        )
        SELECT id, source_id, source_name, source_kind, default_level, site_url,
               url, title, summary, language, published_at, r2_key, detected_origin,
@@ -215,10 +252,55 @@ export async function getUnprocessedDocuments(
        ORDER BY rn ASC, published_at DESC
        LIMIT ?`
     )
-    .bind(maxPerSource, limit)
+    .bind(...params, maxPerSource, limit)
     .all<UnprocessedDocumentRow>();
 
   return res.results ?? [];
+}
+
+/** Retires unprocessed documents that went stale before any edition picked them up. */
+export async function retireStaleDocuments(db: D1Database): Promise<number> {
+  const res = await db
+    .prepare("UPDATE documents SET processed = 1 WHERE processed = 0 AND published_at < ?")
+    .bind(documentFreshnessCutoffIso())
+    .run();
+  return res.meta.changes ?? 0;
+}
+
+export async function markDocumentsProcessed(db: D1Database, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db.batch(ids.map((id) => db.prepare("UPDATE documents SET processed = 1 WHERE id = ?").bind(id)));
+}
+
+/**
+ * Events that need Spanish copy: those with a substantial update first, then any active event
+ * that never got drafted (e.g. a previous drafting call failed), most important first.
+ */
+export async function selectEventsToDraft(
+  db: D1Database,
+  dirtyEventIds: string[],
+  maxTotal: number
+): Promise<string[]> {
+  const selected = dirtyEventIds.slice(0, maxTotal);
+  if (selected.length >= maxTotal) return selected;
+
+  const cutoffIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const res = await db
+    .prepare(
+      `SELECT id FROM events
+       WHERE status = 'activo' AND drafted_at IS NULL AND last_substantial_update_at >= ?
+         AND importance_score >= 12
+       ORDER BY importance_score DESC
+       LIMIT ?`
+    )
+    .bind(cutoffIso, maxTotal)
+    .all<{ id: string }>();
+
+  for (const row of res.results ?? []) {
+    if (selected.length >= maxTotal) break;
+    if (!selected.includes(row.id)) selected.push(row.id);
+  }
+  return selected;
 }
 
 export async function resetLocalEditorialState(env: Env): Promise<void> {
@@ -255,6 +337,21 @@ export async function getRecentActiveEvents(
   return res.results ?? [];
 }
 
+export async function getActiveEventsByIds(
+  db: D1Database,
+  ids: string[]
+): Promise<Array<{ id: string; headline: string; summary: string; section: SectionSlug }>> {
+  if (ids.length === 0) return [];
+  const res = await db
+    .prepare(
+      `SELECT id, headline, summary, section FROM events
+       WHERE status = 'activo' AND id IN (${ids.map(() => "?").join(", ")})`
+    )
+    .bind(...ids)
+    .all<{ id: string; headline: string; summary: string; section: SectionSlug }>();
+  return res.results ?? [];
+}
+
 export interface VerifiedExtractedClaim {
   textEs: string;
   kind: ClaimKind;
@@ -273,12 +370,7 @@ export interface PersistDocumentInput {
   clusterDecision: "mismo" | "relacionado" | "nuevo";
   matchedEventId: string | null;
   claims: VerifiedExtractedClaim[];
-  signals: {
-    impacto: SignalLevel;
-    consecuencia: SignalLevel;
-    utilidadInmediata: SignalLevel;
-    isStatementOnlyControversy: boolean;
-  };
+  signals: EventSignals;
 }
 
 export interface PersistDocumentOutcome {
@@ -291,6 +383,9 @@ export interface PersistDocumentOutcome {
   activatedLiveMode: boolean;
 }
 
+/** Minutes without substantial updates before an event leaves «En vivo / Crítico» mode (§7). */
+export const LIVE_MODE_COOLDOWN_MINUTES = 75;
+
 const SIGNAL_RANK: Record<SignalLevel, number> = {
   ninguno: 0,
   bajo: 1,
@@ -298,8 +393,44 @@ const SIGNAL_RANK: Record<SignalLevel, number> = {
   alto: 3,
 };
 
-function maxSignal(a: SignalLevel, b: SignalLevel): SignalLevel {
+function maxSignal(a: SignalLevel | undefined, b: SignalLevel): SignalLevel {
+  if (!a || !(a in SIGNAL_RANK)) return b;
   return SIGNAL_RANK[a] >= SIGNAL_RANK[b] ? a : b;
+}
+
+/**
+ * Merges signals across documents of the same event: keeps the highest observed level and any
+ * concrete alert category, so one cautious extraction never hides an emergency.
+ */
+export function mergeEventSignals(previous: Partial<EventSignals> | null, incoming: EventSignals): EventSignals {
+  if (!previous) return { ...incoming, alertCategory: incoming.alertCategory ?? "ninguno" };
+  const prevCategory = previous.alertCategory && previous.alertCategory !== "ninguno" ? previous.alertCategory : null;
+  const nextCategory = incoming.alertCategory && incoming.alertCategory !== "ninguno" ? incoming.alertCategory : null;
+  return {
+    impacto: maxSignal(previous.impacto, incoming.impacto),
+    consecuencia: maxSignal(previous.consecuencia, incoming.consecuencia),
+    utilidadInmediata: maxSignal(previous.utilidadInmediata, incoming.utilidadInmediata),
+    alertCategory: nextCategory ?? prevCategory ?? "ninguno",
+    isStatementOnlyControversy:
+      Boolean(previous.isStatementOnlyControversy ?? true) && incoming.isStatementOnlyControversy,
+  };
+}
+
+export function parseEventSignals(json: string | null): EventSignals | null {
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json) as Partial<EventSignals>;
+    if (!parsed || typeof parsed !== "object" || !parsed.impacto) return null;
+    return {
+      impacto: parsed.impacto,
+      consecuencia: parsed.consecuencia ?? "bajo",
+      utilidadInmediata: parsed.utilidadInmediata ?? "ninguno",
+      alertCategory: parsed.alertCategory ?? "ninguno",
+      isStatementOnlyControversy: Boolean(parsed.isStatementOnlyControversy),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -448,7 +579,7 @@ export async function persistExtractedDocumentIntoEvent(
     .prepare(
       `SELECT e.id, e.claim_id, e.document_id, e.source_id, e.literal_quote,
               e.level, e.stance, e.is_competent, e.origin_key, e.verified_literal,
-              e.created_at, s.name AS source_name, d.url AS doc_url
+              e.created_at, s.name AS source_name, d.url AS doc_url, d.published_at AS doc_published_at
        FROM evidence e
        JOIN claims c ON c.id = e.claim_id
        JOIN sources s ON s.id = e.source_id
@@ -470,6 +601,7 @@ export async function persistExtractedDocumentIntoEvent(
       created_at: string;
       source_name: string;
       doc_url: string;
+      doc_published_at: string;
     }>();
 
   const allEvidence = allEvidenceRes.results ?? [];
@@ -483,7 +615,8 @@ export async function persistExtractedDocumentIntoEvent(
   for (const row of allEvidence) {
     distinctDocs.add(row.document_id);
     distinctOrigins.add(row.origin_key);
-    if (Date.parse(row.created_at) >= fifteenMinAgoMs) {
+    // §7 convergence: independent origins PUBLISHED in the last 15 minutes (not merely processed now)
+    if (Date.parse(row.doc_published_at) >= fifteenMinAgoMs) {
       recent15MinOrigins.add(row.origin_key);
     }
     const list = evidenceByClaim.get(row.claim_id) ?? [];
@@ -553,7 +686,9 @@ export async function persistExtractedDocumentIntoEvent(
   // Merge signals with existing event signals (preserve highest observed impact/consequence/urgency)
   const eventRow = await db
     .prepare(
-      `SELECT signals_json, image_url, image_credit, last_substantial_update_at
+      `SELECT signals_json, image_url, image_credit, last_substantial_update_at,
+              (SELECT CASE WHEN d.detected_origin IS NOT NULL THEN 1 ELSE 0 END
+               FROM documents d WHERE d.url = events.image_credit_url) AS image_credit_wire
        FROM events WHERE id = ?`
     )
     .bind(eventId)
@@ -562,23 +697,14 @@ export async function persistExtractedDocumentIntoEvent(
       image_url: string | null;
       image_credit: string | null;
       last_substantial_update_at: string;
+      image_credit_wire: number | null;
     }>();
 
-  let mergedSignals = { ...input.signals };
-  if (eventRow?.signals_json) {
-    try {
-      const prevSig = JSON.parse(eventRow.signals_json) as typeof input.signals;
-      mergedSignals = {
-        impacto: maxSignal(prevSig.impacto, input.signals.impacto),
-        consecuencia: maxSignal(prevSig.consecuencia, input.signals.consecuencia),
-        utilidadInmediata: maxSignal(prevSig.utilidadInmediata, input.signals.utilidadInmediata),
-        isStatementOnlyControversy:
-          prevSig.isStatementOnlyControversy && input.signals.isStatementOnlyControversy,
-      };
-    } catch {
-      // Keep incoming signals if previous JSON is invalid
-    }
-  }
+  // A brand-new event was inserted with the incoming signals, so there is nothing to merge yet
+  const mergedSignals = mergeEventSignals(
+    isNewEvent ? null : parseEventSignals(eventRow?.signals_json ?? null),
+    input.signals
+  );
 
   const lastSubstantialIso = isSubstantial
     ? nowIso
@@ -593,6 +719,7 @@ export async function persistExtractedDocumentIntoEvent(
     impacto: mergedSignals.impacto,
     consecuencia: mergedSignals.consecuencia,
     utilidadInmediata: mergedSignals.utilidadInmediata,
+    alertCategory: mergedSignals.alertCategory ?? null,
     independentOrigins: Math.max(1, distinctOrigins.size),
     hoursSinceLastUpdate: hoursSinceUpdate,
     hasConfirmedClaim: confirmedCount > 0,
@@ -605,14 +732,16 @@ export async function persistExtractedDocumentIntoEvent(
     impacto: mergedSignals.impacto,
   });
 
-  const liveUntilIso = liveTrigger.activate
-    ? new Date(Date.now() + 90 * 60 * 1000).toISOString()
-    : null;
+  // §7: live mode cools down after 60-90 min without substantial updates; each one extends it
+  const liveUntilIso = new Date(Date.now() + LIVE_MODE_COOLDOWN_MINUTES * 60 * 1000).toISOString();
 
-  // Prefer photo from original reporting (non-wire) over wire copy (§4.3)
+  // Keep the first photo: documents are persisted best-first (official, first-hand, with image),
+  // so later documents (often side angles of the story) never replace a representative picture.
+  // A wire photo is upgraded only by a first-hand outlet's photo (§4.3).
+  const currentFromWire = Boolean(eventRow?.image_url) && eventRow?.image_credit_wire === 1;
   const shouldUpdateImage =
     Boolean(input.doc.image_url) &&
-    (!eventRow?.image_url || !input.doc.detected_origin);
+    (!eventRow?.image_url || (currentFromWire && !input.doc.detected_origin));
 
   await db
     .prepare(
@@ -620,10 +749,10 @@ export async function persistExtractedDocumentIntoEvent(
        SET signals_json = ?,
            importance_score = ?,
            is_alert = ?,
-           alert_short_title = CASE WHEN ? = 1 THEN COALESCE(alert_short_title, headline) ELSE 0 END,
+           alert_short_title = CASE WHEN ? = 1 THEN COALESCE(alert_short_title, headline) ELSE alert_short_title END,
            alert_source_label = CASE WHEN ? = 1 THEN COALESCE(alert_source_label, ?) ELSE alert_source_label END,
            live_mode = CASE WHEN ? = 1 THEN 1 ELSE live_mode END,
-           live_mode_until = CASE WHEN ? = 1 THEN ? ELSE live_mode_until END,
+           live_mode_until = CASE WHEN ? = 1 OR (live_mode = 1 AND ? = 1) THEN ? ELSE live_mode_until END,
            sources_count = ?,
            independent_origins = ?,
            open_questions_count = ?,
@@ -645,6 +774,7 @@ export async function persistExtractedDocumentIntoEvent(
       input.doc.source_name,
       liveTrigger.activate ? 1 : 0,
       liveTrigger.activate ? 1 : 0,
+      isSubstantial ? 1 : 0,
       liveUntilIso,
       Math.max(1, distinctDocs.size),
       Math.max(1, distinctOrigins.size),
@@ -694,6 +824,249 @@ export async function persistExtractedDocumentIntoEvent(
     importanceScore: importance.score,
     qualifiesForAlert: importance.qualifiesForAlert,
     activatedLiveMode: liveTrigger.activate,
+  };
+}
+
+export interface ReconcilableClaim {
+  id: string;
+  text: string;
+  kind: ClaimKind;
+  speaker: string | null;
+  origins: string[];
+}
+
+/** Claims of an event with the independent origins backing each one (for §3.1 corroboration). */
+export async function getEventClaimsWithOrigins(db: D1Database, eventId: string): Promise<ReconcilableClaim[]> {
+  const res = await db
+    .prepare(
+      `SELECT c.id, c.text, c.kind, c.speaker, GROUP_CONCAT(DISTINCT e.origin_key) AS origins
+       FROM claims c
+       LEFT JOIN evidence e ON e.claim_id = c.id
+       WHERE c.event_id = ? AND c.state != 'corregida'
+       GROUP BY c.id
+       ORDER BY c.created_at ASC`
+    )
+    .bind(eventId)
+    .all<{ id: string; text: string; kind: ClaimKind; speaker: string | null; origins: string | null }>();
+  return (res.results ?? []).map((r) => ({
+    id: r.id,
+    text: r.text,
+    kind: r.kind,
+    speaker: r.speaker,
+    origins: r.origins ? r.origins.split(",") : [],
+  }));
+}
+
+/**
+ * Merges groups of equivalent claims into their oldest member, moving all evidence so the rules
+ * engine can count independent origins together. Returns how many claims were absorbed.
+ */
+export async function mergeEquivalentClaims(
+  db: D1Database,
+  eventId: string,
+  groups: string[][]
+): Promise<number> {
+  const statements: D1PreparedStatement[] = [];
+  let absorbed = 0;
+  for (const group of groups) {
+    const [canonical, ...others] = group;
+    if (!canonical || others.length === 0) continue;
+    for (const other of others) {
+      statements.push(
+        db.prepare("UPDATE evidence SET claim_id = ? WHERE claim_id = ?").bind(canonical, other),
+        db.prepare("UPDATE claim_history SET claim_id = ? WHERE claim_id = ?").bind(canonical, other),
+        db.prepare("DELETE FROM claims WHERE id = ? AND event_id = ?").bind(other, eventId)
+      );
+      absorbed += 1;
+    }
+  }
+  if (statements.length > 0) await db.batch(statements);
+  return absorbed;
+}
+
+export interface ReevaluationOutcome {
+  stateChanges: Array<{ text: string; from: ClaimState; to: ClaimState }>;
+  confirmedCount: number;
+  isSubstantialUpdate: boolean;
+  importanceScore: number;
+}
+
+/**
+ * Re-runs the deterministic rules engine (§3.1-3.2) over every claim of an event after its evidence
+ * changed (e.g. equivalent claims merged), updating states, counters, importance and the timeline.
+ */
+export async function reevaluateEventClaims(db: D1Database, eventId: string): Promise<ReevaluationOutcome> {
+  const nowIso = new Date().toISOString();
+
+  const [claimsRes, evidenceRes, eventRow] = await Promise.all([
+    db
+      .prepare("SELECT id, text, kind, speaker, state, correction_note FROM claims WHERE event_id = ?")
+      .bind(eventId)
+      .all<{
+        id: string;
+        text: string;
+        kind: ClaimKind;
+        speaker: string | null;
+        state: ClaimState;
+        correction_note: string | null;
+      }>(),
+    db
+      .prepare(
+        `SELECT e.id, e.claim_id, e.document_id, e.source_id, e.literal_quote, e.level, e.stance,
+                e.is_competent, e.origin_key, e.verified_literal, s.name AS source_name, d.url AS doc_url
+         FROM evidence e
+         JOIN claims c ON c.id = e.claim_id
+         JOIN sources s ON s.id = e.source_id
+         JOIN documents d ON d.id = e.document_id
+         WHERE c.event_id = ?`
+      )
+      .bind(eventId)
+      .all<{
+        id: string;
+        claim_id: string;
+        document_id: string;
+        source_id: string;
+        literal_quote: string;
+        level: EvidenceLevel;
+        stance: EvidenceStance;
+        is_competent: number;
+        origin_key: string;
+        verified_literal: number;
+        source_name: string;
+        doc_url: string;
+      }>(),
+    db
+      .prepare("SELECT signals_json, independent_origins, last_substantial_update_at FROM events WHERE id = ?")
+      .bind(eventId)
+      .first<{ signals_json: string | null; independent_origins: number; last_substantial_update_at: string }>(),
+  ]);
+
+  const evidenceByClaim = new Map<string, EvidenceInput[]>();
+  const proofByClaim = new Map<string, { label: string; url: string }>();
+  for (const row of evidenceRes.results ?? []) {
+    const list = evidenceByClaim.get(row.claim_id) ?? [];
+    list.push({
+      id: row.id,
+      sourceId: row.source_id,
+      documentId: row.document_id,
+      literalQuote: row.literal_quote,
+      level: row.level,
+      stance: row.stance,
+      isCompetent: row.is_competent === 1,
+      originKey: row.origin_key,
+      verifiedLiteral: row.verified_literal === 1,
+    });
+    evidenceByClaim.set(row.claim_id, list);
+    if (!proofByClaim.has(row.claim_id) || row.level === "A") {
+      proofByClaim.set(row.claim_id, { label: row.source_name, url: row.doc_url });
+    }
+  }
+
+  const previous: ClaimSnapshot[] = [];
+  const next: ClaimSnapshot[] = [];
+  const stateChanges: ReevaluationOutcome["stateChanges"] = [];
+  const statements: D1PreparedStatement[] = [];
+  let confirmedCount = 0;
+  let openCount = 0;
+  let disputedCount = 0;
+  let lastConfirmedProof: { label: string; url: string } | undefined;
+
+  for (const claim of claimsRes.results ?? []) {
+    const result = evaluateClaimState({
+      id: claim.id,
+      text: claim.text,
+      kind: claim.kind,
+      speaker: claim.speaker,
+      manualCorrection: claim.correction_note ? { note: claim.correction_note, time: nowIso } : null,
+      evidence: evidenceByClaim.get(claim.id) ?? [],
+    });
+
+    previous.push({ id: claim.id, text: claim.text, kind: claim.kind, state: claim.state });
+    next.push({ id: claim.id, text: claim.text, kind: claim.kind, state: result.state });
+    if (result.state === "confirmada") confirmedCount += 1;
+    if (result.state === "abierta") openCount += 1;
+    if (result.state === "en_disputa") disputedCount += 1;
+
+    if (result.state !== claim.state) {
+      stateChanges.push({ text: claim.text, from: claim.state, to: result.state });
+      if (result.state === "confirmada") lastConfirmedProof = proofByClaim.get(claim.id);
+      statements.push(
+        db.prepare("UPDATE claims SET state = ?, updated_at = ? WHERE id = ?").bind(result.state, nowIso, claim.id),
+        db
+          .prepare(
+            `INSERT INTO claim_history (id, claim_id, previous_state, next_state, reason, changed_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .bind(crypto.randomUUID(), claim.id, claim.state, result.state, result.reason, nowIso)
+      );
+    }
+  }
+
+  const substantial = detectSubstantialUpdate(previous, next);
+  const signals = parseEventSignals(eventRow?.signals_json ?? null);
+  const lastSubstantialIso = substantial.isSubstantial
+    ? nowIso
+    : eventRow?.last_substantial_update_at || nowIso;
+  const importance = computeImportanceScore({
+    impacto: signals?.impacto ?? "bajo",
+    consecuencia: signals?.consecuencia ?? "bajo",
+    utilidadInmediata: signals?.utilidadInmediata ?? "ninguno",
+    alertCategory: signals?.alertCategory ?? null,
+    independentOrigins: Math.max(1, eventRow?.independent_origins ?? 1),
+    hoursSinceLastUpdate: Math.max(0, (Date.now() - Date.parse(lastSubstantialIso)) / 3_600_000),
+    hasConfirmedClaim: confirmedCount > 0,
+    isStatementOnlyControversy: Boolean(signals?.isStatementOnlyControversy) && confirmedCount === 0,
+  });
+
+  statements.push(
+    db
+      .prepare(
+        `UPDATE events
+         SET open_questions_count = ?, disputed_count = ?, importance_score = ?, is_alert = ?,
+             updated_at = ?, last_substantial_update_at = ?
+         WHERE id = ?`
+      )
+      .bind(
+        openCount,
+        disputedCount,
+        importance.score,
+        importance.qualifiesForAlert ? 1 : 0,
+        nowIso,
+        lastSubstantialIso,
+        eventId
+      )
+  );
+
+  if (substantial.isSubstantial) {
+    const newlyConfirmed = stateChanges.filter((c) => c.to === "confirmada").length;
+    const summary =
+      newlyConfirmed > 0
+        ? `${newlyConfirmed === 1 ? "Queda confirmada una afirmación" : `Quedan confirmadas ${newlyConfirmed} afirmaciones`} al coincidir fuentes independientes.`
+        : substantial.reasons[0] || "Cambio en el estado de las afirmaciones.";
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO timeline_events (id, event_id, occurred_at, kind, summary, proof_label, proof_url)
+           VALUES (?, ?, ?, 'cambio_estado', ?, ?, ?)`
+        )
+        .bind(
+          crypto.randomUUID(),
+          eventId,
+          nowIso,
+          summary,
+          lastConfirmedProof?.label ?? null,
+          lastConfirmedProof?.url ?? null
+        )
+    );
+  }
+
+  await db.batch(statements);
+
+  return {
+    stateChanges,
+    confirmedCount,
+    isSubstantialUpdate: substantial.isSubstantial,
+    importanceScore: importance.score,
   };
 }
 
@@ -784,8 +1157,9 @@ export async function applyDraftedEventCopy(
            summary = ?,
            body_json = ?,
            why_here = ?,
-           alert_short_title = CASE WHEN is_alert = 1 THEN ? ELSE alert_short_title END,
-           updated_at = ?
+           alert_short_title = ?,
+           updated_at = ?,
+           drafted_at = ?
        WHERE id = ?`
     )
     .bind(
@@ -794,6 +1168,7 @@ export async function applyDraftedEventCopy(
       JSON.stringify(draft.bodyParagraphs),
       draft.whyHere,
       draft.headline,
+      nowIso,
       nowIso,
       eventId
     )
@@ -813,344 +1188,6 @@ export async function applyDraftedEventCopy(
       .bind(draft.updateSentence, latestTimeline.id)
       .run();
   }
-}
-
-function buildStoryMetaLine(row: {
-  sources_count: number;
-  independent_origins: number;
-  open_questions_count: number;
-  disputed_count: number;
-}): string {
-  const srcPart = `${row.sources_count} ${row.sources_count === 1 ? "fuente" : "fuentes"}`;
-  if (row.disputed_count > 0) {
-    return `${srcPart} · ${row.disputed_count} ${
-      row.disputed_count === 1 ? "cuestión en disputa" : "cuestiones en disputa"
-    }`;
-  }
-  if (row.open_questions_count > 0) {
-    return `${srcPart} · ${row.open_questions_count} ${
-      row.open_questions_count === 1 ? "cuestión abierta" : "cuestiones abiertas"
-    }`;
-  }
-  return `${srcPart} · ${row.independent_origins} ${
-    row.independent_origins === 1 ? "origen independiente" : "orígenes independientes"
-  }`;
-}
-
-/**
- * Builds a complete, live EditionSnapshot strictly from D1 records (§4.1 & §4.2).
- * Returns null if no active events exist yet in D1.
- */
-export async function buildEditionSnapshotFromD1(
-  db: D1Database,
-  longGapSummaryOverride?: string
-): Promise<EditionSnapshot | null> {
-  const cutoffIso = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString();
-
-  const eventsRes = await db
-    .prepare(
-      `SELECT *
-       FROM events
-       WHERE status = 'activo' AND updated_at >= ?
-       ORDER BY importance_score DESC, last_substantial_update_at DESC
-       LIMIT 30`
-    )
-    .bind(cutoffIso)
-    .all<{
-      id: string;
-      slug: string;
-      section: SectionSlug;
-      headline: string;
-      summary: string;
-      body_json: string;
-      why_here: string | null;
-      is_alert: number;
-      alert_short_title: string | null;
-      alert_source_label: string | null;
-      importance_score: number;
-      image_url: string | null;
-      image_caption: string | null;
-      image_credit: string | null;
-      image_credit_url: string | null;
-      sources_count: number;
-      independent_origins: number;
-      open_questions_count: number;
-      disputed_count: number;
-      published_at: string;
-      updated_at: string;
-      last_substantial_update_at: string;
-    }>();
-
-  const events = eventsRes.results ?? [];
-  if (events.length === 0) return null;
-
-  const nowIso = new Date().toISOString();
-  const storiesById: Record<string, EditionStoryView> = {};
-
-  for (const ev of events) {
-    const claimsRes = await db
-      .prepare(
-        `SELECT c.id, c.text, c.state, c.correction_note,
-                e.literal_quote, e.level, e.is_competent, s.name AS source_name, d.url AS doc_url
-         FROM claims c
-         LEFT JOIN evidence e ON e.claim_id = c.id AND e.verified_literal = 1
-         LEFT JOIN sources s ON s.id = e.source_id
-         LEFT JOIN documents d ON d.id = e.document_id
-         WHERE c.event_id = ?
-         ORDER BY c.created_at ASC`
-      )
-      .bind(ev.id)
-      .all<{
-        id: string;
-        text: string;
-        state: ClaimState;
-        correction_note: string | null;
-        literal_quote: string | null;
-        level: EvidenceLevel | null;
-        is_competent: number | null;
-        source_name: string | null;
-        doc_url: string | null;
-      }>();
-
-    // Group rows by claim ID to avoid duplicate claim cards when multiple proofs exist
-    const seenClaims = new Map<
-      string,
-      {
-        text: string;
-        state: ClaimState;
-        correctionNote: string | null;
-        sources: string[];
-        proofUrl: string;
-        quote?: string;
-        level?: EvidenceLevel | null;
-      }
-    >();
-
-    for (const row of claimsRes.results ?? []) {
-      const existing = seenClaims.get(row.id);
-      if (!existing) {
-        seenClaims.set(row.id, {
-          text: row.text,
-          state: row.state,
-          correctionNote: row.correction_note,
-          sources: row.source_name ? [row.source_name] : [],
-          proofUrl: row.doc_url || "#",
-          quote: row.literal_quote || undefined,
-          level: row.level,
-        });
-      } else if (row.source_name && !existing.sources.includes(row.source_name)) {
-        existing.sources.push(row.source_name);
-      }
-    }
-
-    const groupedClaims = {
-      confirmado: [] as EditionClaimView[],
-      segun: [] as EditionClaimView[],
-      enDisputa: [] as EditionClaimView[],
-      abierto: [] as EditionClaimView[],
-    };
-
-    let correctionNote: { time: string; text: string } | undefined;
-
-    for (const item of seenClaims.values()) {
-      const proofLabel =
-        item.sources.length > 0
-          ? `${item.sources.join(" · ")}${item.level === "A" ? " (nivel A)" : ""}`
-          : "Sin fuente concluyente";
-
-      const view: EditionClaimView = {
-        text: item.text,
-        proofLabel,
-        proofUrl: item.proofUrl,
-        quote: item.quote,
-      };
-
-      if (item.state === "confirmada") groupedClaims.confirmado.push(view);
-      else if (item.state === "atribuida") groupedClaims.segun.push(view);
-      else if (item.state === "en_disputa" || item.state === "desmentida") {
-        groupedClaims.enDisputa.push(view);
-      } else if (item.state === "abierta") groupedClaims.abierto.push(view);
-      else if (item.state === "corregida" && item.correctionNote) {
-        correctionNote = {
-          time: formatTimeMadrid(ev.updated_at),
-          text: item.correctionNote,
-        };
-      }
-    }
-
-    const timelineRes = await db
-      .prepare(
-        `SELECT occurred_at, kind, summary, proof_label
-         FROM timeline_events
-         WHERE event_id = ?
-         ORDER BY occurred_at DESC
-         LIMIT 12`
-      )
-      .bind(ev.id)
-      .all<{
-        occurred_at: string;
-        kind: string;
-        summary: string;
-        proof_label: string | null;
-      }>();
-
-    const timeline = (timelineRes.results ?? []).map((t) => ({
-      time: formatTimeMadrid(t.occurred_at),
-      text: t.summary,
-      proof: t.proof_label || "Fuente verificada",
-      isCorrection: t.kind === "correccion",
-    }));
-
-    const sourcesRes = await db
-      .prepare(
-        `SELECT DISTINCT s.name, s.kind, d.title, d.url, d.detected_origin
-         FROM evidence e
-         JOIN claims c ON c.id = e.claim_id
-         JOIN documents d ON d.id = e.document_id
-         JOIN sources s ON s.id = e.source_id
-         WHERE c.event_id = ?`
-      )
-      .bind(ev.id)
-      .all<{
-        name: string;
-        kind: string;
-        title: string;
-        url: string;
-        detected_origin: string | null;
-      }>();
-
-    const oficiales: Array<{ name: string; detail: string; url: string }> = [];
-    const propia: Array<{ name: string; detail: string; url: string }> = [];
-    const teletipo: Array<{ name: string; detail: string; url: string }> = [];
-
-    for (const s of sourcesRes.results ?? []) {
-      const entry = {
-        name: s.name,
-        detail: s.detected_origin ? `Teletipo (${s.detected_origin.replace("wire:", "").toUpperCase()})` : s.title.slice(0, 80),
-        url: s.url,
-      };
-      if (s.kind === "oficial" || s.kind === "social_oficial") oficiales.push(entry);
-      else if (s.detected_origin) teletipo.push(entry);
-      else propia.push(entry);
-    }
-
-    const relatedRes = await db
-      .prepare(
-        `SELECT e2.headline
-         FROM event_relations r
-         JOIN events e2 ON e2.id = r.related_event_id
-         WHERE r.event_id = ?
-         LIMIT 4`
-      )
-      .bind(ev.id)
-      .all<{ headline: string }>();
-
-    let body: string[] = [];
-    try {
-      const parsedBody = JSON.parse(ev.body_json);
-      if (Array.isArray(parsedBody) && parsedBody.length > 0) {
-        body = parsedBody.map(String);
-      }
-    } catch {
-      body = [ev.summary];
-    }
-
-    storiesById[ev.id] = {
-      id: ev.id,
-      section: SECTION_LABELS[ev.section] || "Nacional",
-      headline: ev.headline,
-      summary: ev.summary,
-      meta: buildStoryMetaLine(ev),
-      whyHere: ev.why_here || undefined,
-      image: ev.image_url,
-      imageAlt: ev.headline,
-      caption: ev.image_caption || undefined,
-      credit: ev.image_credit || undefined,
-      creditUrl: ev.image_credit_url || undefined,
-      publishedAt: formatTimeMadrid(ev.published_at),
-      updatedAt: formatTimeMadrid(ev.updated_at),
-      updatedAtIso: ev.last_substantial_update_at,
-      sourcesCount: Math.max(1, ev.sources_count),
-      independentOrigins: Math.max(1, ev.independent_origins),
-      storyUpdateSinceVisit: timeline[0]?.text,
-      body,
-      correction: correctionNote,
-      claims: groupedClaims,
-      timeline,
-      sources: { oficiales, propia, teletipo },
-      related: (relatedRes.results ?? []).map((r) => r.headline),
-    };
-  }
-
-  // Separate Avisos (never duplicated in Destacadas, §4.1)
-  const alertEvents = events.filter((e) => e.is_alert === 1).slice(0, 3);
-  const alertIds = new Set(alertEvents.map((e) => e.id));
-
-  const alerts: EditionAlertView[] = alertEvents.map((e) => ({
-    storyId: e.id,
-    title: e.headline,
-    shortTitle: (e.alert_short_title || e.headline).slice(0, 90),
-    shortSource: e.alert_source_label || "Fuente oficial",
-    meta: `Actualizado ${formatTimeMadrid(e.updated_at)}`,
-  }));
-
-  const regularEvents = events.filter((e) => !alertIds.has(e.id));
-  const qualified = regularEvents.filter(
-    (e) => e.importance_score >= IMPORTANCE_WEIGHTS.frontPageThreshold
-  );
-  const frontPool = (qualified.length > 0 ? qualified : regularEvents).slice(0, 20);
-
-  // Destacadas: between 3 and 7 (or fewer if fewer exist — never padded!)
-  const featuredCount = Math.min(5, frontPool.length);
-  const featured: EditionStoryView[] = frontPool.slice(0, featuredCount).map((ev, idx) => ({
-    ...storiesById[ev.id]!,
-    isLead: idx === 0,
-  }));
-
-  // También hoy: next up to 15 compact stories
-  const compact: EditionCompactView[] = frontPool.slice(featuredCount, featuredCount + 15).map((ev) => ({
-    id: ev.id,
-    section: SECTION_LABELS[ev.section] || "Nacional",
-    headline: ev.headline,
-    meta: buildStoryMetaLine(ev),
-  }));
-
-  // Recent substantial changes sorted newest-first for client-side localStorage filtering
-  const recentChanges = featured
-    .slice(0, 4)
-    .map((story) => ({
-      storyId: story.id,
-      text: story.storyUpdateSinceVisit || `${story.section}: ${story.headline}`,
-      occurredAtIso: story.updatedAtIso,
-    }));
-
-  const fallbackLongGapSummary = featured
-    .slice(0, 3)
-    .map((s) => s.headline)
-    .join(". ") + ".";
-
-  const activeSourcesRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM sources WHERE enabled = 1")
-    .first<{ cnt: number }>();
-
-  return {
-    editionId: `ed-${nowIso.slice(0, 16).replace(/[:T]/g, "-")}`,
-    publishedAtIso: nowIso,
-    editionTime: formatTimeMadrid(nowIso),
-    editionDate: formatDateMadrid(nowIso),
-    totalSources: activeSourcesRow?.cnt ?? SOURCE_CATALOG.length,
-    isDemoData: false,
-    sinceLastVisit: {
-      recentLabel: `Edición ${formatTimeMadrid(nowIso)}`,
-      recentChanges,
-      longGapLabel: "Últimos 3 días",
-      longGapSummary: longGapSummaryOverride || fallbackLongGapSummary,
-    },
-    alerts,
-    featured,
-    compact,
-    storiesById,
-  };
 }
 
 export async function getActiveLiveEvents(
@@ -1196,7 +1233,7 @@ export async function publishEditionSnapshot(
     }),
     env.EDITION_KV.put("edition:latest", json),
     env.DB.prepare(
-      `INSERT INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary)
+      `INSERT OR REPLACE INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary)
        VALUES (?, ?, ?, ?, ?, ?)`
     )
       .bind(

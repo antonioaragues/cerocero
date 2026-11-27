@@ -53,6 +53,39 @@ describe("computeImportanceScore (§3.5)", () => {
   });
 });
 
+describe("alert eligibility (§4.1 «Avisos»)", () => {
+  const urgent = {
+    impacto: "alto" as const,
+    consecuencia: "alto" as const,
+    utilidadInmediata: "alto" as const,
+    independentOrigins: 2,
+    hoursSinceLastUpdate: 0,
+    hasConfirmedClaim: true,
+    isStatementOnlyControversy: false,
+  };
+
+  it("qualifies a confirmed, urgent notice in an eligible category", () => {
+    expect(computeImportanceScore({ ...urgent, alertCategory: "meteorologia" }).qualifiesForAlert).toBe(true);
+  });
+
+  it("rejects urgent-looking items without an eligible category (e.g. routine BOE norms)", () => {
+    expect(computeImportanceScore({ ...urgent, alertCategory: "ninguno" }).qualifiesForAlert).toBe(false);
+    expect(computeImportanceScore({ ...urgent }).qualifiesForAlert).toBe(false);
+  });
+
+  it("rejects unconfirmed notices", () => {
+    expect(
+      computeImportanceScore({ ...urgent, alertCategory: "huelga", hasConfirmedClaim: false }).qualifiesForAlert
+    ).toBe(false);
+  });
+
+  it("penalizes a single unconfirmed origin more than corroborated coverage", () => {
+    const single = computeImportanceScore({ ...urgent, independentOrigins: 1, hasConfirmedClaim: false });
+    const corroborated = computeImportanceScore({ ...urgent, independentOrigins: 3, hasConfirmedClaim: true });
+    expect(corroborated.score - single.score).toBeGreaterThan(30);
+  });
+});
+
 describe("shouldActivateLiveMode (§7)", () => {
   it("activates immediately on high-urgency level A alert", () => {
     expect(

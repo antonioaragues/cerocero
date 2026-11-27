@@ -83,6 +83,8 @@ export interface ImportanceSignals {
   impacto: SignalLevel;
   consecuencia: SignalLevel;
   utilidadInmediata: SignalLevel;
+  /** Kind of immediate-utility notice; only some categories may appear in «Avisos» (§4.1) */
+  alertCategory?: string | null;
   /** Count of independent origins (NOT total article count) */
   independentOrigins: number;
   /** Hours elapsed since the last substantial update */
@@ -90,6 +92,15 @@ export interface ImportanceSignals {
   /** True if the event has at least one confirmed claim */
   hasConfirmedClaim: boolean;
   /** True if the event consists only of statements with no real-world consequences */
+  isStatementOnlyControversy: boolean;
+}
+
+/** LLM-assigned signals stored per event (merged across documents) — §3.5 */
+export interface EventSignals {
+  impacto: SignalLevel;
+  consecuencia: SignalLevel;
+  utilidadInmediata: SignalLevel;
+  alertCategory?: string | null;
   isStatementOnlyControversy: boolean;
 }
 
@@ -113,8 +124,9 @@ export interface EditionWorkflowParams {
 }
 
 export interface LiveEventWorkflowParams {
-  eventId: string;
-  reason: string;
+  /** Events currently in «En vivo / Crítico» mode (may be empty for a scheduled mid-edition refresh) */
+  eventIds: string[];
+  reason: "live_mode" | "mid_edition_refresh" | "manual";
   startedAt: string;
 }
 
@@ -133,10 +145,14 @@ export interface EditionClaimView {
   quote?: string;
 }
 
+export type SectionLabel = "Nacional" | "Internacional" | "Economía";
+
 export interface EditionStoryView {
   id: string;
   section: string;
   isLead?: boolean;
+  /** True while the event is in «En vivo / Crítico» mode (§7) */
+  isLive?: boolean;
   headline: string;
   summary: string;
   meta: string;
@@ -167,6 +183,7 @@ export interface EditionStoryView {
     time: string;
     text: string;
     proof: string;
+    proofUrl?: string;
     isCorrection?: boolean;
   }>;
   sources: {
@@ -174,7 +191,7 @@ export interface EditionStoryView {
     propia: Array<{ name: string; detail: string; url: string }>;
     teletipo: Array<{ name: string; detail: string; url: string }>;
   };
-  related: string[];
+  related: Array<{ id: string; headline: string }>;
 }
 
 export interface EditionCompactView {
@@ -182,6 +199,7 @@ export interface EditionCompactView {
   section: string;
   headline: string;
   meta: string;
+  isLive?: boolean;
 }
 
 export interface EditionSnapshot {
@@ -193,13 +211,15 @@ export interface EditionSnapshot {
   isDemoData?: boolean;
   sinceLastVisit: {
     recentLabel: string;
-    recentChanges: Array<{ storyId: string; text: string; occurredAtIso?: string }>;
+    recentChanges: Array<{ storyId: string; headline?: string; text: string; occurredAtIso?: string }>;
     longGapLabel: string;
     longGapSummary: string;
   };
   alerts: EditionAlertView[];
   featured: EditionStoryView[];
   compact: EditionCompactView[];
+  /** Per-section story IDs ordered by importance (§4.1 «Secciones»), resolved via storiesById */
+  sections?: Partial<Record<SectionLabel, string[]>>;
   storiesById?: Record<string, EditionStoryView>;
 }
 

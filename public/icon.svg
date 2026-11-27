@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#121413"/>
+  <rect x="96" y="112" width="320" height="6" fill="#f9f9f7"/>
+  <rect x="96" y="126" width="320" height="2" fill="#f9f9f7"/>
+  <text x="256" y="370" text-anchor="middle" font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="280" font-weight="500" fill="#f9f9f7">P</text>
+  <rect x="96" y="402" width="320" height="2" fill="#f9f9f7"/>
+</svg>

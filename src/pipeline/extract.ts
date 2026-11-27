@@ -1,0 +1,227 @@
+import type { Env, EventSignals, SectionSlug } from "../types.ts";
+import {
+  markDocumentsProcessed,
+  persistExtractedDocumentIntoEvent,
+  type VerifiedExtractedClaim,
+} from "../db/repository.ts";
+import { callOpenRouterJson, isOpenRouterConfigured } from "../llm/openrouter.ts";
+import {
+  EXTRACTED_CLAIMS_JSON_SCHEMA,
+  EXTRACTION_SYSTEM_PROMPT,
+  ExtractedClaimsSchema,
+} from "../llm/prompts.ts";
+import { verifyLiteralQuote } from "../verification/literal.ts";
+import type { PlannedCluster } from "./cluster.ts";
+import { reconcileEventClaims } from "./reconcile.ts";
+
+/** Wire origin keys published first-hand by the agencies in the catalog. */
+const AGENCY_OWN_WIRE: Record<string, string> = {
+  efe: "wire:efe",
+  europapress: "wire:europa-press",
+};
+
+/**
+ * A document carrying a wire signature is a reproduction (level C) unless the source IS that
+ * agency: its own dispatch is first-hand reporting (level B). The origin key stays the wire, so
+ * outlets reproducing it never count as independent from the agency.
+ */
+export function isWireReproduction(sourceId: string, detectedOrigin: string | null): boolean {
+  if (!detectedOrigin) return false;
+  return AGENCY_OWN_WIRE[sourceId] !== detectedOrigin;
+}
+
+/** Events scoring below this never reach any list, so drafting them only costs tokens. */
+export const MIN_DRAFT_SCORE = 12;
+
+export interface ExtractionSummary {
+  clustersProcessed: number;
+  docsExtracted: number;
+  extractionErrors: number;
+  verifiedClaimsCount: number;
+  discardedClaimsCount: number;
+  liveModeActivated: string[];
+  claimsMerged: number;
+  claimsNewlyConfirmed: number;
+  eventsNeedingDraft: Array<{ eventId: string; importanceScore: number }>;
+}
+
+interface DocExtraction {
+  verifiedClaims: VerifiedExtractedClaim[];
+  discardedInDoc: number;
+  signals: EventSignals;
+}
+
+/**
+ * Pipeline stages 3, 4 & 6 (§7): per-document claim extraction (LLM, strict JSON), deterministic
+ * verbatim verification (§1.3), then persistence + deterministic rules engine for every claim.
+ */
+export async function extractAndPersistClusters(
+  env: Env,
+  clusters: PlannedCluster[],
+  options: { concurrency?: number; maxDrafts?: number } = {}
+): Promise<ExtractionSummary> {
+  const summary: ExtractionSummary = {
+    clustersProcessed: 0,
+    docsExtracted: 0,
+    extractionErrors: 0,
+    verifiedClaimsCount: 0,
+    discardedClaimsCount: 0,
+    liveModeActivated: [],
+    claimsMerged: 0,
+    claimsNewlyConfirmed: 0,
+    eventsNeedingDraft: [],
+  };
+
+  if (!isOpenRouterConfigured(env) || clusters.length === 0) return summary;
+
+  const jobs = clusters.flatMap((cluster) => cluster.docsToExtract.map((doc) => ({ cluster, doc })));
+  const results = new Map<string, DocExtraction>();
+  const concurrency = options.concurrency ?? 6;
+
+  for (let i = 0; i < jobs.length; i += concurrency) {
+    await Promise.all(
+      jobs.slice(i, i + concurrency).map(async ({ cluster, doc }) => {
+        try {
+          const rawObj = doc.r2_key ? await env.RAW_DOCS.get(doc.r2_key) : null;
+          const rawText = rawObj ? await rawObj.text() : `${doc.title}. ${doc.summary ?? ""}`;
+
+          const res = await callOpenRouterJson({
+            env,
+            task: "extraction",
+            systemPrompt: EXTRACTION_SYSTEM_PROMPT,
+            userPrompt: `Acontecimiento agrupado: ${cluster.topicTitleEs}\nFuente: ${doc.source_name} (tipo ${
+              doc.source_kind
+            }, nivel base ${doc.default_level}${
+              doc.detected_origin ? `, teletipo detectado: ${doc.detected_origin}` : ""
+            })\nURL: ${doc.url}\n\nTexto:\n${rawText.slice(0, 6000)}`,
+            schemaName: "extracted_claims",
+            jsonSchema: EXTRACTED_CLAIMS_JSON_SCHEMA,
+            zodSchema: ExtractedClaimsSchema,
+          });
+
+          const verifiedClaims: VerifiedExtractedClaim[] = [];
+          let discardedInDoc = 0;
+          for (const claim of res.data.claims) {
+            // §1.3: a claim without a verbatim fragment in the original document is discarded
+            if (!verifyLiteralQuote(rawText, claim.literalQuote).verified) {
+              discardedInDoc += 1;
+              continue;
+            }
+            // Wire reproductions count as level C (§3.1), except the agency's own dispatch
+            const level = isWireReproduction(doc.source_id, doc.detected_origin) ? "C" : claim.suggestedLevel;
+            // Never promote beyond the source's default level (an outlet cannot be level A)
+            const cappedLevel = doc.default_level === "A" ? level : level === "A" ? "B" : level;
+            verifiedClaims.push({
+              textEs: claim.textEs,
+              kind: claim.kind,
+              speaker: claim.speaker,
+              literalQuote: claim.literalQuote,
+              stance: claim.stance,
+              level: cappedLevel,
+              isCompetent: claim.isCompetentPrimary && cappedLevel === "A",
+              originKey: doc.detected_origin ?? `source:${doc.source_id}`,
+            });
+          }
+
+          results.set(doc.id, { verifiedClaims, discardedInDoc, signals: res.data.signals });
+        } catch (err) {
+          summary.extractionErrors += 1;
+          console.error(
+            JSON.stringify({
+              event: "cluster_doc_extraction_error",
+              clusterId: cluster.clusterId,
+              documentId: doc.id,
+              sourceId: doc.source_id,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+        }
+      })
+    );
+  }
+
+  // Persist each cluster sequentially into a SINGLE event so multi-source evidence merges cleanly
+  const dirtyEvents = new Map<string, number>();
+  const touchedEvents = new Set<string>();
+
+  for (const cluster of clusters) {
+    let currentEventId: string | null = cluster.existingEventId;
+
+    for (const doc of cluster.docsToExtract) {
+      const res = results.get(doc.id);
+      if (!res) continue;
+
+      summary.docsExtracted += 1;
+      summary.verifiedClaimsCount += res.verifiedClaims.length;
+      summary.discardedClaimsCount += res.discardedInDoc;
+      if (res.verifiedClaims.length === 0) continue;
+
+      const decision: "mismo" | "relacionado" | "nuevo" = currentEventId
+        ? "mismo"
+        : cluster.relatedEventId
+          ? "relacionado"
+          : "nuevo";
+
+      const persisted = await persistExtractedDocumentIntoEvent(env.DB, {
+        doc,
+        section: cluster.section as SectionSlug,
+        topicHint: cluster.topicTitleEs,
+        clusterDecision: decision,
+        matchedEventId: currentEventId ?? cluster.relatedEventId,
+        claims: res.verifiedClaims,
+        signals: res.signals,
+      });
+
+      currentEventId = persisted.eventId;
+      touchedEvents.add(persisted.eventId);
+      if (persisted.isSubstantialUpdate) {
+        dirtyEvents.set(persisted.eventId, persisted.importanceScore);
+      }
+      if (persisted.activatedLiveMode && !summary.liveModeActivated.includes(persisted.eventId)) {
+        summary.liveModeActivated.push(persisted.eventId);
+      }
+    }
+
+    // Mark ALL documents of the cluster as processed so none is re-extracted endlessly
+    await markDocumentsProcessed(env.DB, cluster.allDocIds);
+    summary.clustersProcessed += 1;
+  }
+
+  // §3.1 corroboration: merge equivalent claims reported by different outlets, then re-run the rules
+  const touched = [...touchedEvents];
+  for (let i = 0; i < touched.length; i += 4) {
+    await Promise.all(
+      touched.slice(i, i + 4).map(async (eventId) => {
+        try {
+          const result = await reconcileEventClaims(env, eventId);
+          summary.claimsMerged += result.merged;
+          if (result.outcome) {
+            summary.claimsNewlyConfirmed += result.outcome.stateChanges.filter((c) => c.to === "confirmada").length;
+            if (result.outcome.isSubstantialUpdate) {
+              dirtyEvents.set(eventId, result.outcome.importanceScore);
+            } else if (dirtyEvents.has(eventId)) {
+              dirtyEvents.set(eventId, result.outcome.importanceScore);
+            }
+          }
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: "claim_reconciliation_error",
+              eventId,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+        }
+      })
+    );
+  }
+
+  summary.eventsNeedingDraft = [...dirtyEvents.entries()]
+    .map(([eventId, importanceScore]) => ({ eventId, importanceScore }))
+    // Not worth drafting copy for events far below the front-page threshold
+    .filter((e) => e.importanceScore >= MIN_DRAFT_SCORE)
+    .sort((a, b) => b.importanceScore - a.importanceScore)
+    .slice(0, options.maxDrafts ?? 14);
+
+  return summary;
+}

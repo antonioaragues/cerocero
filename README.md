@@ -1,0 +1,120 @@
+# Portada · Actualidad verificada
+
+Portada finita de noticias en español que distingue hechos confirmados, declaraciones atribuidas y cuestiones abiertas. Cada afirmación enlaza al fragmento literal de su fuente. La especificación completa está en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
+
+Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter.
+
+## Cómo funciona
+
+| Paso | Qué hace | ¿LLM? |
+|---|---|---|
+| Ingesta | Descarga condicional (ETag) de los feeds del catálogo y descarta lo que tenga más de 36 h | No |
+| Agrupación | Agrupa los documentos nuevos en acontecimientos concretos frente a los activos (en producción, además, por similitud semántica en Vectorize) | Sí, rápido |
+| Extracción | Afirmaciones atómicas con su fragmento literal en el idioma original | Sí, rápido |
+| Verificación literal | Descarta toda afirmación cuyo fragmento no aparezca en el documento | No |
+| Conciliación | Une afirmaciones equivalentes de medios distintos para que se corroboren | Sí, rápido (solo dice qué es igual) |
+| Reglas | Estado de cada afirmación (§3.2), novedades sustanciales e importancia (§3.5) | No |
+| Redacción | Titular, entradilla y cuerpo solo de lo que cambió | Sí, calidad |
+| Publicación | Instantánea JSON en KV (lectura) y R2 (histórico) | No |
+
+Calendario del cron, que se ejecuta cada 3 minutos (`src/schedule.ts`):
+
+- **Siempre:** radar sin LLM sobre las fuentes rápidas (agencias, AEMET, La Moncloa, RTVE, SER, BBC).
+- **A las :00 y :30:** edición completa con todas las fuentes.
+- **A las :15 y :45:** refresco con los documentos recientes del radar.
+- **Resto de pasadas:** si hay un acontecimiento «en vivo», actualización focalizada. El modo en vivo se apaga solo tras unos 75 minutos sin novedades.
+
+La portada abierta comprueba cada 2 minutos si hay edición nueva (`ETag` / 304). Si el lector está arriba la aplica sola; si está leyendo, muestra un aviso discreto.
+
+## Desarrollo local
+
+Requisitos: Node.js LTS.
+
+```bash
+npm install
+```
+
+```bash
+cp .dev.vars.example .dev.vars
+```
+
+```bash
+npm run db:migrate:local
+```
+
+```bash
+npm run dev
+```
+
+Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
+
+Para forzar una edición sin esperar al cron:
+
+```bash
+curl -X POST -H "Authorization: Bearer dev-local-token" http://localhost:5173/api/admin/run-edition
+```
+
+Endpoints útiles:
+
+- `GET /api/health`: estado del entorno, antigüedad de la última edición y feeds con errores.
+- `GET /api/edition`: instantánea de la portada, con `ETag`.
+- `POST /api/admin/run-refresh`: refresco focalizado sobre el radar.
+- `GET /api/admin/workflows/<id>`: estado y salida de una ejecución.
+- `POST /api/admin/reset`: reinicia el estado editorial local (solo en desarrollo).
+
+Comprobaciones:
+
+```bash
+npm run check
+```
+
+## Despliegue
+
+1. Inicia sesión en la CLI de Cloudflare (una sola vez):
+
+   ```bash
+   npx cf auth login
+   ```
+
+2. Crea el fichero de secretos de producción y rellénalo. Pon un techo de gasto mensual a la clave de OpenRouter.
+
+   ```bash
+   cp .prod.vars.example .prod.vars
+   ```
+
+3. Comprueba que todo compila y que los bindings se resuelven, sin subir nada:
+
+   ```bash
+   npm run deploy:check
+   ```
+
+4. Despliega:
+
+   ```bash
+   npm run deploy
+   ```
+
+`scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes, crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno) y despliega el Worker con los secretos. KV y R2 se crean automáticamente en el primer despliegue. El script se puede repetir sin riesgo.
+
+La primera edición se publica en la siguiente media hora. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<tu-worker>.workers.dev/api/admin/run-edition
+```
+
+Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, unas 15 a 40 extracciones y conciliaciones con el modelo rápido, y entre 5 y 16 redacciones con el modelo de calidad.
+
+## Estructura
+
+```
+src/index.ts            Worker: API de lectura, admin y cron
+src/schedule.ts         Qué hace cada pasada del cron
+src/workflows/          EditionWorkflow (completa) y LiveEventWorkflow (focalizada)
+src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
+src/edition/            Ranking de portada y construcción de la instantánea
+src/verification/       Reglas deterministas: estados, importancia, cita literal
+src/sources/            Catálogo de fuentes y parser RSS/Atom
+src/llm/                OpenRouter, prompts y embeddings
+public/                 PWA: app.js, estilos, service worker, iconos
+migrations/             Esquema D1
+```

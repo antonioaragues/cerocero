@@ -33,17 +33,92 @@ export function detectWireOrigin(text: string, author?: string): string | null {
   return null;
 }
 
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+/**
+ * Named HTML entities that appear in Spanish, French, German and English news feeds.
+ * Latin-1 letters are generated below; typographic marks are listed explicitly.
+ */
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  iexcl: "¡",
+  iquest: "¿",
+  ordf: "ª",
+  ordm: "º",
+  deg: "°",
+  middot: "·",
+  laquo: "«",
+  raquo: "»",
+  lsquo: "‘",
+  rsquo: "’",
+  sbquo: "‚",
+  ldquo: "“",
+  rdquo: "”",
+  bdquo: "„",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  bull: "•",
+  euro: "€",
+  pound: "£",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  szlig: "ß",
+  oelig: "œ",
+  OElig: "Œ",
+  thinsp: " ",
+  ensp: " ",
+  emsp: " ",
+  shy: "",
+  zwj: "",
+  zwnj: "",
+};
+
+// Accented Latin letters: &aacute; &Eacute; &ntilde; &uuml; &ccedil; &agrave; &ecirc; ...
+const ACCENT_MARKS: Record<string, string> = {
+  acute: "́",
+  grave: "̀",
+  circ: "̂",
+  tilde: "̃",
+  uml: "̈",
+  cedil: "̧",
+};
+for (const base of ["a", "e", "i", "o", "u", "y", "n", "c", "A", "E", "I", "O", "U", "Y", "N", "C"]) {
+  for (const [mark, combining] of Object.entries(ACCENT_MARKS)) {
+    const composed = `${base}${combining}`.normalize("NFC");
+    if (composed.length === 1) {
+      NAMED_ENTITIES[`${base}${mark}`] = composed;
+    }
+  }
+}
+
+function decodeEntitiesOnce(input: string): string {
+  return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (match, body: string) => {
+    if (body.startsWith("#x") || body.startsWith("#X")) {
+      const code = parseInt(body.slice(2), 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    if (body.startsWith("#")) {
+      const code = Number(body.slice(1));
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return NAMED_ENTITIES[body] ?? match;
+  });
+}
+
+export function decodeHtmlEntities(input: string): string {
+  let out = input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  // Feeds frequently double-encode (e.g. "&amp;oacute;"), so decode until stable (max 3 passes).
+  for (let i = 0; i < 3; i += 1) {
+    const next = decodeEntitiesOnce(out);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 }
 
 export function stripHtml(html: string): string {
@@ -99,6 +174,24 @@ export function isNonNewsNoise(title: string, summary = ""): boolean {
 }
 
 /**
+ * Sections out of scope for the prototype (§4.1: «Fuera de alcance: Deportes»), detected from the
+ * outlet's own URL structure so no LLM call is spent on them.
+ */
+const OUT_OF_SCOPE_URL_PATTERNS: RegExp[] = [
+  /\/(?:deportes?|sports?|sport|futbol|football|baloncesto|basket|tenis|tennis|motor|motociclismo|formula-?1|f1|ciclismo|golf|atletismo|estadio|liga|champions|mundial-de-futbol)\//i,
+  /\/(?:horoscopo|loterias?|sorteos?|gente|corazon|famosos|tv-y-series|television\/programas)\//i,
+];
+
+export function isOutOfScopeUrl(url: string): boolean {
+  try {
+    const path = new URL(url).pathname;
+    return OUT_OF_SCOPE_URL_PATTERNS.some((re) => re.test(path));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Lightweight zero-dependency RSS 2.0 + Atom feed parser designed for Cloudflare Workers.
  */
 export function parseFeedXml(xml: string, maxItems = 25): ParsedFeedItem[] {
@@ -122,7 +215,7 @@ export function parseFeedXml(xml: string, maxItems = 25): ParsedFeedItem[] {
       : extractTag(block, "content:encoded") || rawSummary;
 
     const summary = stripHtml(rawSummary);
-    if (isNonNewsNoise(title, summary)) continue;
+    if (isNonNewsNoise(title, summary) || isOutOfScopeUrl(url)) continue;
     const content = stripHtml(rawContent) || summary || title;
     const author = stripHtml(
       extractTag(block, "dc:creator") || extractTag(block, "author") || extractTag(block, "name")

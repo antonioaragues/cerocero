@@ -1,29 +1,36 @@
-import type { Env } from "./types.ts";
+import type { EditionSnapshot, Env } from "./types.ts";
 import { SOURCE_CATALOG, getSourcesByTier } from "./sources/catalog.ts";
-import { fetchSourceFeed } from "./sources/ingest.ts";
 import {
   expireStaleLiveEvents,
   getActiveLiveEvents,
   getLatestEditionSnapshot,
-  getSourceFetchHeaders,
+  getSourceHealth,
   getStoryFromLatestEdition,
   resetLocalEditorialState,
+  retireStaleDocuments,
   seedSourceCatalog,
-  storeIngestedDocument,
-  updateSourceFetchState,
 } from "./db/repository.ts";
+import { ingestSources } from "./pipeline/ingest.ts";
 import { DEMO_EDITION_SNAPSHOT } from "./demo-edition.ts";
 import { isOpenRouterConfigured } from "./llm/openrouter.ts";
+import { planScheduledAction, workflowInstanceId } from "./schedule.ts";
 
 export { EditionWorkflow } from "./workflows/edition.ts";
 export { LiveEventWorkflow } from "./workflows/live-event.ts";
 
-function jsonResponse(body: unknown, status = 200, cacheControl = "public, max-age=60"): Response {
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  cacheControl = "public, max-age=60",
+  extraHeaders: Record<string, string> = {}
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": cacheControl,
+      "X-Content-Type-Options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
@@ -53,73 +60,102 @@ async function isAuthorizedAdmin(request: Request, env: Env): Promise<boolean> {
   return constantTimeEqual(token, env.ADMIN_TOKEN);
 }
 
+async function getCurrentEdition(env: Env): Promise<EditionSnapshot | null> {
+  return (await getLatestEditionSnapshot(env)) ?? (isDemoFallbackAllowed(env) ? DEMO_EDITION_SNAPSHOT : null);
+}
+
 /**
- * Lightweight 2-3 minute radar check (zero LLM cost).
- * Polls ETag/If-Modified-Since on radar-tier sources and checks active live events.
+ * Zero-LLM radar tick (§7 «Radar rápido»): conditional polling of the fast sources so their new
+ * documents are already in D1 when a refresh, live update or edition needs them.
  */
 async function runFastRadarTick(env: Env): Promise<{
   radarSourcesChecked: number;
   newDocuments: number;
-  liveWorkflowsTriggered: number;
+  failedFeeds: number;
+  staleDocumentsRetired: number;
+  liveEventsExpired: number;
 }> {
   await seedSourceCatalog(env.DB);
-  await expireStaleLiveEvents(env.DB);
+  const liveEventsExpired = await expireStaleLiveEvents(env.DB);
+  const staleDocumentsRetired = await retireStaleDocuments(env.DB);
+  const radar = await ingestSources(env, getSourcesByTier("radar"), { itemsPerFeed: 8 });
+  return {
+    radarSourcesChecked: radar.sourcesChecked,
+    newDocuments: radar.newDocumentsCount,
+    failedFeeds: radar.failedFeeds,
+    staleDocumentsRetired,
+    liveEventsExpired,
+  };
+}
 
-  const radarSources = getSourcesByTier("radar");
-  let newDocuments = 0;
+async function startWorkflowOnce<T>(
+  workflow: Workflow<T>,
+  id: string,
+  params: T
+): Promise<{ id: string; started: boolean }> {
+  try {
+    const instance = await workflow.create({ id, params });
+    return { id: instance.id, started: true };
+  } catch (err) {
+    // An existing instance with the same ID means this tick already ran (cron retry)
+    console.log(
+      JSON.stringify({
+        event: "workflow_start_skipped",
+        id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+    return { id, started: false };
+  }
+}
 
-  const results = await Promise.all(
-    radarSources.map(async (source) => {
-      const prev = await getSourceFetchHeaders(env.DB, source.id);
-      const fetched = await fetchSourceFeed(source, prev);
-      await updateSourceFetchState(env.DB, source.id, fetched.etag, fetched.lastModified);
-      return fetched;
-    })
-  );
-
-  for (const res of results) {
-    if (res.status !== "modified") continue;
-    for (const item of res.items.slice(0, 5)) {
-      const stored = await storeIngestedDocument(env, res.source, item);
-      if (stored.inserted) newDocuments += 1;
+async function getWorkflowStatus(env: Env, instanceId: string) {
+  for (const workflow of [env.EDITION_WORKFLOW, env.LIVE_EVENT_WORKFLOW]) {
+    try {
+      const instance = await workflow.get(instanceId);
+      return await instance.status();
+    } catch {
+      // Try the next workflow binding
     }
   }
-
-  const activeLiveEvents = await getActiveLiveEvents(env.DB);
-  let liveWorkflowsTriggered = 0;
-
-  for (const liveEvent of activeLiveEvents) {
-    await env.LIVE_EVENT_WORKFLOW.create({
-      params: {
-        eventId: liveEvent.id,
-        reason: "scheduled_live_tick",
-        startedAt: new Date().toISOString(),
-      },
-    });
-    liveWorkflowsTriggered += 1;
-  }
-
-  return {
-    radarSourcesChecked: radarSources.length,
-    newDocuments,
-    liveWorkflowsTriggered,
-  };
+  return null;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Health & platform status endpoint
+    // Health & platform status endpoint (operations)
     if (url.pathname === "/api/health" && request.method === "GET") {
+      const [edition, sources] = await Promise.all([
+        getLatestEditionSnapshot(env),
+        getSourceHealth(env.DB).catch(() => []),
+      ]);
+      const editionAgeMinutes = edition
+        ? Math.round((Date.now() - Date.parse(edition.publishedAtIso)) / 60000)
+        : null;
       return jsonResponse(
         {
           ok: true,
           environment: env.ENVIRONMENT ?? "development",
-          sourcesConfigured: SOURCE_CATALOG.length,
           openRouterConfigured: isOpenRouterConfigured(env),
           workersAiBound: Boolean(env.AI),
           vectorizeBound: Boolean(env.VECTOR_INDEX),
+          edition: edition
+            ? {
+                id: edition.editionId,
+                publishedAt: edition.publishedAtIso,
+                ageMinutes: editionAgeMinutes,
+                stories: edition.featured.length + edition.compact.length,
+                isDemoData: Boolean(edition.isDemoData),
+              }
+            : null,
+          sources: {
+            configured: SOURCE_CATALOG.length,
+            failing: sources
+              .filter((s) => s.last_error)
+              .map((s) => ({ id: s.id, error: s.last_error, lastSuccessAt: s.last_success_at })),
+          },
         },
         200,
         "no-store"
@@ -128,17 +164,22 @@ export default {
 
     // Read-only precomputed edition endpoint (zero LLM calls per reader)
     if (url.pathname === "/api/edition" && request.method === "GET") {
-      const edition =
-        (await getLatestEditionSnapshot(env)) ??
-        (isDemoFallbackAllowed(env) ? DEMO_EDITION_SNAPSHOT : null);
+      const edition = await getCurrentEdition(env);
       if (!edition) {
         return jsonResponse(
           { error: "edition_unavailable", message: "Todavía no hay ninguna edición publicada" },
           503,
-          "no-store"
+          "no-store",
+          { "Retry-After": "300" }
         );
       }
-      return jsonResponse(edition, 200, "public, max-age=60, stale-while-revalidate=300");
+      // Cheap polling: the client revalidates with If-None-Match every couple of minutes
+      const etag = `"${edition.editionId}"`;
+      const cacheControl = "public, max-age=30, stale-while-revalidate=120";
+      if (request.headers.get("If-None-Match") === etag) {
+        return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": cacheControl } });
+      }
+      return jsonResponse(edition, 200, cacheControl, { ETag: etag });
     }
 
     // Individual story ficha endpoint
@@ -178,55 +219,74 @@ export default {
       );
     }
 
-    // Protected admin endpoint to trigger an on-demand edition workflow run
-    if (url.pathname === "/api/admin/run-edition" && request.method === "POST") {
+    if (url.pathname.startsWith("/api/admin/")) {
       if (!(await isAuthorizedAdmin(request, env))) {
         return jsonResponse({ error: "No autorizado" }, 401, "no-store");
       }
-      const instance = await env.EDITION_WORKFLOW.create({
-        params: {
-          trigger: "manual",
-          startedAt: new Date().toISOString(),
-        },
-      });
-      return jsonResponse(
-        {
-          ok: true,
-          workflowInstanceId: instance.id,
-          statusUrl: `/api/admin/workflows/${instance.id}`,
-        },
-        202,
-        "no-store"
-      );
+
+      // Trigger an on-demand full edition
+      if (url.pathname === "/api/admin/run-edition" && request.method === "POST") {
+        const instance = await env.EDITION_WORKFLOW.create({
+          params: { trigger: "manual", startedAt: new Date().toISOString() },
+        });
+        return jsonResponse(
+          { ok: true, workflowInstanceId: instance.id, statusUrl: `/api/admin/workflows/${instance.id}` },
+          202,
+          "no-store"
+        );
+      }
+
+      // Trigger an on-demand focused refresh over fresh radar documents
+      if (url.pathname === "/api/admin/run-refresh" && request.method === "POST") {
+        const live = await getActiveLiveEvents(env.DB);
+        const instance = await env.LIVE_EVENT_WORKFLOW.create({
+          params: {
+            eventIds: live.map((e) => e.id),
+            reason: "manual",
+            startedAt: new Date().toISOString(),
+          },
+        });
+        return jsonResponse(
+          { ok: true, workflowInstanceId: instance.id, statusUrl: `/api/admin/workflows/${instance.id}` },
+          202,
+          "no-store"
+        );
+      }
+
+      // Inspect a Workflow execution status & output
+      if (url.pathname.startsWith("/api/admin/workflows/") && request.method === "GET") {
+        const instanceId = decodeURIComponent(url.pathname.slice("/api/admin/workflows/".length));
+        const status = await getWorkflowStatus(env, instanceId);
+        if (!status) {
+          return jsonResponse({ error: "Ejecución no encontrada" }, 404, "no-store");
+        }
+        return jsonResponse({ id: instanceId, ...status }, 200, "no-store");
+      }
+
+      // Reset local editorial state and re-run cleanly (development only)
+      if (url.pathname === "/api/admin/reset" && request.method === "POST") {
+        if (env.ENVIRONMENT !== "development") {
+          return jsonResponse({ error: "Solo disponible en desarrollo" }, 403, "no-store");
+        }
+        await resetLocalEditorialState(env);
+        return jsonResponse(
+          { ok: true, message: "Estado editorial reiniciado (documentos listos para reprocesar)" },
+          200,
+          "no-store"
+        );
+      }
+
+      // Trigger a fast radar tick
+      if (url.pathname === "/api/admin/run-radar" && request.method === "POST") {
+        const result = await runFastRadarTick(env);
+        return jsonResponse({ ok: true, ...result }, 200, "no-store");
+      }
+
+      return jsonResponse({ error: "Ruta de administración desconocida" }, 404, "no-store");
     }
 
-    // Protected admin endpoint to inspect a Workflow execution status & output
-    if (url.pathname.startsWith("/api/admin/workflows/") && request.method === "GET") {
-      if (!(await isAuthorizedAdmin(request, env))) {
-        return jsonResponse({ error: "No autorizado" }, 401, "no-store");
-      }
-      const instanceId = decodeURIComponent(url.pathname.slice("/api/admin/workflows/".length));
-      const instance = await env.EDITION_WORKFLOW.get(instanceId);
-      const status = await instance.status();
-      return jsonResponse({ id: instanceId, ...status }, 200, "no-store");
-    }
-
-    // Protected admin endpoint to reset local editorial state and re-run cleanly
-    if (url.pathname === "/api/admin/reset" && request.method === "POST") {
-      if (!(await isAuthorizedAdmin(request, env))) {
-        return jsonResponse({ error: "No autorizado" }, 401, "no-store");
-      }
-      await resetLocalEditorialState(env);
-      return jsonResponse({ ok: true, message: "Estado editorial reiniciado (documentos listos para reprocesar)" }, 200, "no-store");
-    }
-
-    // Protected admin endpoint to trigger a fast radar tick
-    if (url.pathname === "/api/admin/run-radar" && request.method === "POST") {
-      if (!(await isAuthorizedAdmin(request, env))) {
-        return jsonResponse({ error: "No autorizado" }, 401, "no-store");
-      }
-      const result = await runFastRadarTick(env);
-      return jsonResponse({ ok: true, ...result }, 200, "no-store");
+    if (url.pathname.startsWith("/api/")) {
+      return jsonResponse({ error: "Ruta no encontrada" }, 404, "no-store");
     }
 
     // Serve PWA static assets from public/
@@ -234,42 +294,43 @@ export default {
   },
 
   /**
-   * 3-speed Cron dispatcher (§7):
-   * - Runs every 3 minutes: always executes the zero-LLM fast radar + live event checks.
-   * - On minutes :00 and :30: launches the full durable EditionWorkflow.
+   * 3-speed Cron dispatcher (§7), see planScheduledAction.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const now = new Date(controller.scheduledTime);
-    const minute = now.getUTCMinutes();
+    const scheduledAt = new Date(controller.scheduledTime);
 
     ctx.waitUntil(
       (async () => {
         const radar = await runFastRadarTick(env);
+        const liveEvents = await getActiveLiveEvents(env.DB);
+        const action = planScheduledAction(scheduledAt, liveEvents.length > 0);
+        const startedAt = scheduledAt.toISOString();
+
+        let workflow: { id: string; started: boolean } | null = null;
+        if (action === "edition") {
+          workflow = await startWorkflowOnce(env.EDITION_WORKFLOW, workflowInstanceId("edition", scheduledAt), {
+            trigger: "cron",
+            startedAt,
+          });
+        } else if (action === "refresh" || action === "live") {
+          workflow = await startWorkflowOnce(env.LIVE_EVENT_WORKFLOW, workflowInstanceId(action, scheduledAt), {
+            eventIds: liveEvents.map((e) => e.id),
+            reason: action === "live" ? "live_mode" : "mid_edition_refresh",
+            startedAt,
+          });
+        }
+
         console.log(
           JSON.stringify({
-            event: "cron_radar_tick",
+            event: "cron_tick",
             cron: controller.cron,
-            scheduledAt: now.toISOString(),
+            scheduledAt: startedAt,
+            action,
+            liveEvents: liveEvents.length,
+            workflow,
             ...radar,
           })
         );
-
-        // Full edition run every 30 minutes (:00 and :30)
-        if (minute % 30 < 3) {
-          const instance = await env.EDITION_WORKFLOW.create({
-            params: {
-              trigger: "cron",
-              startedAt: now.toISOString(),
-            },
-          });
-          console.log(
-            JSON.stringify({
-              event: "cron_edition_workflow_started",
-              instanceId: instance.id,
-              scheduledAt: now.toISOString(),
-            })
-          );
-        }
       })()
     );
   },
