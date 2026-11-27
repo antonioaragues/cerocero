@@ -178,6 +178,13 @@ if (secretKeys) {
 }
 if (dryRun) deployArgs.push("--dry-run");
 
+step("Cron");
+console.log(
+  process.env.CLOUDFLARE_ENABLE_CRON === "1"
+    ? "  Activado: radar cada 3 min y ediciones automáticas (requiere Workers Paid)."
+    : "  En pausa. Actívalo con CLOUDFLARE_ENABLE_CRON=1 npm run deploy (requiere Workers Paid)."
+);
+
 step(dryRun ? "Build y comprobaciones (sin subir nada)" : "Desplegando el Worker");
 const deployed = cf(deployArgs, {
   capture: false,

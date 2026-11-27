@@ -98,6 +98,12 @@ npm run check
 
 `scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes y crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno). Después despliega el Worker con los secretos. El espacio KV se crea en el primer despliegue y se reutiliza en los siguientes. El script se puede repetir sin riesgo.
 
+**El cron está en pausa por defecto.** La edición automática necesita el plan Workers Paid, porque en Workers Free cada paso de un Workflow solo admite 50 subpeticiones y 10 ms de CPU. Cuando la cuenta esté en Paid, actívalo con:
+
+```bash
+CLOUDFLARE_ENABLE_CRON=1 npm run deploy
+```
+
 **R2 es opcional.** Sin R2, el texto original de cada documento, que sirve de referencia para la verificación literal, se guarda en D1 durante 7 días; las citas verificadas se conservan siempre. Si activas R2 en el panel de Cloudflare, el texto original y el histórico de ediciones pasan a R2:
 
 ```bash
