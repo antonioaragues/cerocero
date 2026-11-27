@@ -3,6 +3,7 @@ import { filterFreshItems } from "../src/pipeline/ingest.ts";
 import { matchExistingEvent, rankClusters } from "../src/pipeline/cluster.ts";
 import { isWireReproduction } from "../src/pipeline/extract.ts";
 import { isOutOfScopeUrl } from "../src/sources/rss.ts";
+import { ExtractedClaimsSchema } from "../src/llm/prompts.ts";
 import { mergeEventSignals, parseEventSignals, type UnprocessedDocumentRow } from "../src/db/repository.ts";
 import type { EventSignals, ParsedFeedItem } from "../src/types.ts";
 
@@ -188,5 +189,31 @@ describe("matchExistingEvent (§3.3 safety net)", () => {
   it("does not merge across sections or unrelated stories", () => {
     expect(matchExistingEvent("Las pensiones subirán un 3,5% en 2027", "nacional", active)).toBeNull();
     expect(matchExistingEvent("La Guardia Civil desarticula un clan en Valladolid", "nacional", active)).toBeNull();
+  });
+});
+
+describe("ExtractedClaimsSchema tolerance", () => {
+  it("keeps the valid claims when the model returns one malformed claim", () => {
+    const base = { kind: "hecho", speaker: null, stance: "apoya", suggestedLevel: "B", isCompetentPrimary: false };
+    const parsed = ExtractedClaimsSchema.parse({
+      section: "nacional",
+      eventTopicHint: "x",
+      claims: [
+        { ...base, textEs: "El Congreso aprueba la reforma", literalQuote: "El Congreso aprobó ayer la reforma" },
+        { ...base, textEs: "Corta", literalQuote: "abc" },
+        { ...base, textEs: "Cita demasiado corta pero texto válido", literalQuote: "sí" },
+      ],
+      signals: {
+        impacto: "medio",
+        consecuencia: "medio",
+        utilidadInmediata: "ninguno",
+        alertCategory: "ninguno",
+        isStatementOnlyControversy: false,
+      },
+    });
+    expect(parsed.claims.map((c) => c.textEs)).toEqual([
+      "El Congreso aprueba la reforma",
+      "Cita demasiado corta pero texto válido",
+    ]);
   });
 });

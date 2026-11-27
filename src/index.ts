@@ -121,6 +121,42 @@ async function getWorkflowStatus(env: Env, instanceId: string) {
   return null;
 }
 
+/**
+ * One cron tick: zero-LLM radar, then at most one workflow according to the 3-speed plan (§7).
+ */
+async function runCronTick(env: Env, scheduledAt: Date, cron = "manual") {
+  const radar = await runFastRadarTick(env);
+  const liveEvents = await getActiveLiveEvents(env.DB);
+  const action = planScheduledAction(scheduledAt, liveEvents.length > 0);
+  const startedAt = scheduledAt.toISOString();
+
+  let workflow: { id: string; started: boolean } | null = null;
+  if (action === "edition") {
+    workflow = await startWorkflowOnce(env.EDITION_WORKFLOW, workflowInstanceId("edition", scheduledAt), {
+      trigger: "cron",
+      startedAt,
+    });
+  } else if (action === "refresh" || action === "live") {
+    workflow = await startWorkflowOnce(env.LIVE_EVENT_WORKFLOW, workflowInstanceId(action, scheduledAt), {
+      eventIds: liveEvents.map((e) => e.id),
+      reason: action === "live" ? "live_mode" : "mid_edition_refresh",
+      startedAt,
+    });
+  }
+
+  const summary = {
+    event: "cron_tick",
+    cron,
+    scheduledAt: startedAt,
+    action,
+    liveEvents: liveEvents.length,
+    workflow,
+    ...radar,
+  };
+  console.log(JSON.stringify(summary));
+  return summary;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -276,6 +312,16 @@ export default {
         );
       }
 
+      // Run exactly what one cron tick does (optionally simulating its time: ?time=ISO)
+      if (url.pathname === "/api/admin/run-cron" && request.method === "POST") {
+        const timeParam = url.searchParams.get("time");
+        const scheduledAt = timeParam ? new Date(timeParam) : new Date();
+        if (Number.isNaN(scheduledAt.getTime())) {
+          return jsonResponse({ error: "Parámetro time no válido" }, 400, "no-store");
+        }
+        return jsonResponse({ ok: true, ...(await runCronTick(env, scheduledAt)) }, 200, "no-store");
+      }
+
       // Trigger a fast radar tick
       if (url.pathname === "/api/admin/run-radar" && request.method === "POST") {
         const result = await runFastRadarTick(env);
@@ -297,41 +343,6 @@ export default {
    * 3-speed Cron dispatcher (§7), see planScheduledAction.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const scheduledAt = new Date(controller.scheduledTime);
-
-    ctx.waitUntil(
-      (async () => {
-        const radar = await runFastRadarTick(env);
-        const liveEvents = await getActiveLiveEvents(env.DB);
-        const action = planScheduledAction(scheduledAt, liveEvents.length > 0);
-        const startedAt = scheduledAt.toISOString();
-
-        let workflow: { id: string; started: boolean } | null = null;
-        if (action === "edition") {
-          workflow = await startWorkflowOnce(env.EDITION_WORKFLOW, workflowInstanceId("edition", scheduledAt), {
-            trigger: "cron",
-            startedAt,
-          });
-        } else if (action === "refresh" || action === "live") {
-          workflow = await startWorkflowOnce(env.LIVE_EVENT_WORKFLOW, workflowInstanceId(action, scheduledAt), {
-            eventIds: liveEvents.map((e) => e.id),
-            reason: action === "live" ? "live_mode" : "mid_edition_refresh",
-            startedAt,
-          });
-        }
-
-        console.log(
-          JSON.stringify({
-            event: "cron_tick",
-            cron: controller.cron,
-            scheduledAt: startedAt,
-            action,
-            liveEvents: liveEvents.length,
-            workflow,
-            ...radar,
-          })
-        );
-      })()
-    );
+    ctx.waitUntil(runCronTick(env, new Date(controller.scheduledTime), controller.cron));
   },
 } satisfies ExportedHandler<Env>;

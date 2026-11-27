@@ -59,6 +59,7 @@ Endpoints útiles:
 - `GET /api/health`: estado del entorno, antigüedad de la última edición y feeds con errores.
 - `GET /api/edition`: instantánea de la portada, con `ETag`.
 - `POST /api/admin/run-refresh`: refresco focalizado sobre el radar.
+- `POST /api/admin/run-cron?time=<ISO>`: ejecuta exactamente lo que haría el cron a esa hora. Sirve para probarlo en local, donde Vite no dispara el cron.
 - `GET /api/admin/workflows/<id>`: estado y salida de una ejecución.
 - `POST /api/admin/reset`: reinicia el estado editorial local (solo en desarrollo).
 

@@ -96,20 +96,22 @@ export const ALERT_CATEGORIES = [
 
 export const ExtractedClaimsSchema = z.object({
   section: z.enum(["nacional", "internacional", "economia"]),
-  eventTopicHint: z.string().min(4).max(240),
+  eventTopicHint: z.string(),
+  // Lenient per claim: one malformed claim must not discard the whole document. Too-short quotes
+  // are rejected later by the deterministic literal check (§1.3); extra claims are trimmed.
   claims: z
     .array(
       z.object({
-        textEs: z.string().min(8).max(500),
+        textEs: z.string().min(1),
         kind: z.enum(["hecho", "declaracion"]),
         speaker: z.string().nullable(),
-        literalQuote: z.string().min(12).max(900),
+        literalQuote: z.string(),
         stance: z.enum(["apoya", "contradice"]),
         suggestedLevel: z.enum(["A", "B", "C", "D"]),
         isCompetentPrimary: z.boolean(),
       })
     )
-    .max(10),
+    .transform((claims) => claims.filter((c) => c.textEs.trim().length >= 8).slice(0, 10)),
   signals: z.object({
     impacto: z.enum(["alto", "medio", "bajo", "ninguno"]),
     consecuencia: z.enum(["alto", "medio", "bajo", "ninguno"]),
@@ -192,7 +194,10 @@ Rúbrica de señales (piensa en un lector que vive en España; nunca valores cli
 export const DraftStorySchema = z.object({
   headline: z.string().min(12).max(160),
   summary: z.string().min(20).max(360),
-  bodyParagraphs: z.array(z.string().min(20)).min(2).max(6),
+  bodyParagraphs: z
+    .array(z.string())
+    .transform((paragraphs) => paragraphs.filter((p) => p.trim().length >= 20).slice(0, 6))
+    .refine((paragraphs) => paragraphs.length >= 1, "El cuerpo necesita al menos un párrafo"),
   whyHere: z.string().min(10).max(160),
   updateSentence: z.string().min(10).max(220),
 });
