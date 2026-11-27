@@ -1671,3 +1671,8 @@ a.timeline-proof:focus-visible {
     animation: none;
   }
 }
+
+/* Seven sections: tabs never wrap; the bar scrolls on narrow screens */
+.section-tab {
+  white-space: nowrap;
+}

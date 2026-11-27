@@ -12,6 +12,9 @@ const SECTION_BY_SLUG = {
   nacional: "Nacional",
   internacional: "Internacional",
   economia: "Economía",
+  tecnologia: "Tecnología",
+  ciencia: "Ciencia",
+  cultura: "Cultura",
 };
 const SLUG_BY_SECTION = Object.fromEntries(Object.entries(SECTION_BY_SLUG).map(([slug, label]) => [label, slug]));
 
@@ -199,6 +202,8 @@ function setActiveTabs() {
   sectionTabs.forEach((tab) => {
     const isSelected = state.route.view === "front" && tab.dataset.section === state.route.section;
     tab.setAttribute("aria-selected", String(isSelected));
+    // On narrow screens the section bar scrolls: keep the active tab visible
+    if (isSelected) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 }
 

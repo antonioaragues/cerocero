@@ -3,7 +3,7 @@ import type { WorkflowEvent } from "cloudflare:workers";
 import type { EditionWorkflowParams, Env } from "../types.ts";
 import { SOURCE_CATALOG } from "../sources/catalog.ts";
 import { retireStaleDocuments, seedSourceCatalog, selectEventsToDraft } from "../db/repository.ts";
-import { ingestSources } from "../pipeline/ingest.ts";
+import { ingestSources, mergeIngestSummaries, type IngestSummary } from "../pipeline/ingest.ts";
 import { planClusters } from "../pipeline/cluster.ts";
 import { extractAndPersistClusters } from "../pipeline/extract.ts";
 import { draftEvents } from "../pipeline/draft.ts";
@@ -15,7 +15,10 @@ const RETRY = {
 } as const;
 
 /** Maximum events drafted per edition (new or changed first, then any undrafted backlog). */
-const MAX_DRAFTS_PER_EDITION = 20;
+const MAX_DRAFTS_PER_EDITION = 24;
+
+/** Feeds ingested per workflow step. */
+const INGEST_CHUNK_SIZE = 10;
 
 /**
  * Standard edition (§7, every 30 min) as a durable Cloudflare Workflow:
@@ -36,12 +39,21 @@ export class EditionWorkflow extends WorkflowEntrypoint<Env, EditionWorkflowPara
       return { totalSources: SOURCE_CATALOG.length, staleDocumentsRetired: retired };
     });
 
-    const ingested = await step.do("ingest-feeds", RETRY, async () =>
-      ingestSources(this.env, SOURCE_CATALOG, { itemsPerFeed: 10 })
-    );
+    // Each step is its own invocation: splitting ingestion keeps every one well under the
+    // per-invocation subrequest limit (feed fetches + R2 writes + D1 queries) as the catalog grows.
+    const ingestedChunks: IngestSummary[] = [];
+    for (let i = 0; i < SOURCE_CATALOG.length; i += INGEST_CHUNK_SIZE) {
+      const chunk = SOURCE_CATALOG.slice(i, i + INGEST_CHUNK_SIZE);
+      ingestedChunks.push(
+        await step.do(`ingest-feeds-${i / INGEST_CHUNK_SIZE + 1}`, RETRY, async () =>
+          ingestSources(this.env, chunk, { itemsPerFeed: 8 })
+        )
+      );
+    }
+    const ingested = mergeIngestSummaries(ingestedChunks);
 
     const clustered = await step.do("batch-cluster-documents", RETRY, async () =>
-      planClusters(this.env, { docLimit: 120, maxPerSource: 6, maxClusters: 22, docsPerCluster: 4 })
+      planClusters(this.env, { docLimit: 140, maxPerSource: 5, maxClusters: 26, docsPerCluster: 4 })
     );
 
     const extracted = await step.do("extract-and-persist-clusters", RETRY, async () =>

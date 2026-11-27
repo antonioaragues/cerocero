@@ -170,3 +170,31 @@ describe("isNearDuplicateHeadline on real edition pairs", () => {
     ).toBe(false);
   });
 });
+
+describe("front page corroboration rule", () => {
+  it("keeps single-source, unconfirmed, medium-impact stories in their section only", () => {
+    const ranked = rankEditionEvents(
+      [
+        event("tigre", {
+          section: "internacional",
+          independentOrigins: 1,
+          confirmedCount: 0,
+          signals: { impacto: "medio", consecuencia: "alto" },
+        }),
+        event("major-single", {
+          section: "internacional",
+          independentOrigins: 1,
+          confirmedCount: 0,
+          signals: { impacto: "alto", consecuencia: "alto" },
+        }),
+        event("corroborated", { section: "internacional", independentOrigins: 2, confirmedCount: 0 }),
+      ],
+      NOW
+    );
+    const front = [...ranked.featured, ...ranked.compact].map((e) => e.id);
+    expect(front).not.toContain("tigre");
+    expect(front).toContain("major-single");
+    expect(front).toContain("corroborated");
+    expect(ranked.sections.internacional.map((e) => e.id)).toContain("tigre");
+  });
+});

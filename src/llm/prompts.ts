@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SECTION_SLUGS } from "../types.ts";
 
 /**
  * Strict schemas and editorial prompts aligned with ESPECIFICACIONES.md §1 and §3.
@@ -10,7 +11,7 @@ export const BatchClusterSchema = z.object({
       clusterId: z.string().min(2).max(80),
       existingEventId: z.string().nullable(),
       relatedEventId: z.string().nullable(),
-      section: z.enum(["nacional", "internacional", "economia"]),
+      section: z.enum(SECTION_SLUGS),
       topicTitleEs: z.string().min(6).max(200),
       documentIndices: z.array(z.number().int().nonnegative()).min(1),
       priority: z.enum(["alta", "media", "baja"]),
@@ -42,7 +43,7 @@ export const BATCH_CLUSTER_JSON_SCHEMA: Record<string, unknown> = {
           clusterId: { type: "string" },
           existingEventId: { type: ["string", "null"] },
           relatedEventId: { type: ["string", "null"] },
-          section: { type: "string", enum: ["nacional", "internacional", "economia"] },
+          section: { type: "string", enum: [...SECTION_SLUGS] },
           topicTitleEs: { type: "string" },
           documentIndices: {
             type: "array",
@@ -62,10 +63,13 @@ export const BATCH_CLUSTER_JSON_SCHEMA: Record<string, unknown> = {
 /**
  * Shared section rubric (§2, §4.1): the reader lives in Spain.
  */
-const SECTION_RUBRIC = `Asignación de sección (el lector vive en España):
-- "nacional": todo lo que ocurre en territorio español (incluidas Baleares, Canarias, Ceuta y Melilla y sus aguas) o afecta directamente a instituciones, partidos, tribunales o ciudadanos españoles, aunque lo publique un medio extranjero. Las noticias autonómicas solo si su impacto lo justifica.
-- "economia": precios, empleo, empresas, mercados, presupuestos, impuestos, energía y datos macroeconómicos (españoles o internacionales), salvo que el hecho central sea político.
-- "internacional": acontecimientos fuera de España sin protagonista español directo, incluidas las instituciones de la UE.`;
+const SECTION_RUBRIC = `Asignación de sección (el lector vive en España; cada acontecimiento tiene una sola sección principal):
+- "nacional": política, tribunales, sucesos, sociedad y servicios en territorio español (incluidas Baleares, Canarias, Ceuta y Melilla y sus aguas) o con protagonistas españoles directos, aunque lo publique un medio extranjero. Las noticias autonómicas solo si su impacto lo justifica.
+- "internacional": acontecimientos fuera de España sin protagonista español directo, incluidas las instituciones de la UE y los conflictos.
+- "economia": precios, empleo, pensiones, empresas, mercados, bancos centrales, presupuestos, impuestos, vivienda como mercado y datos macroeconómicos, españoles o internacionales, salvo que el hecho central sea político.
+- "tecnologia": empresas tecnológicas, inteligencia artificial, internet, ciberseguridad, telecomunicaciones, dispositivos y regulación digital.
+- "ciencia": investigación científica, salud pública y medicina, clima y medio ambiente, espacio. Una alerta sanitaria o meteorológica con efectos inmediatos en España va en "nacional".
+- "cultura": cine, música, libros, artes, patrimonio, premios culturales y series. Nunca deportes ni prensa rosa.`;
 
 export const BATCH_CLUSTERING_SYSTEM_PROMPT = `Eres el editor jefe de una portada de noticias europea sobria (ámbito España + Internacional + Economía).
 Tu tarea es AGRUPAR un lote de documentos recién ingeridos en ACONTECIMIENTOS CONCRETOS (§3.3) y descartar ruido.
@@ -77,6 +81,7 @@ Reglas estrictas de agrupación:
 2. Reutiliza "existingEventId" (exactamente el ID dado) si el acontecimiento ya existe en la lista de acontecimientos activos. Si es nuevo, pon existingEventId: null.
 3. Usa "relatedEventId" solo si es un acontecimiento distinto pero derivado o conectado con uno existente; si no, null.
 4. Pon en "discardedIndices" cualquier artículo que sea ruido no informativo o fuera de alcance: DEPORTES de cualquier tipo (resultados, fichajes, retiradas o lesiones de deportistas, competiciones), memes, encuestas de «quién ganó», horóscopos, prensa rosa, sorteos, consejos de consumo, artículos atemporales de opinión/ensayo sin hecho noticioso concreto, agendas, discursos protocolarios sin decisión, o boletines rutinarios sin consecuencias para el público.
+   Ojo: SÍ son noticia, y no se descartan, los hechos de las secciones temáticas aunque no sean urgentes: un estudio científico publicado, un hallazgo, una alerta o un dato de salud, un lanzamiento o una decisión de una empresa tecnológica, una regulación digital, un estreno, un premio, una exposición, el fallecimiento de un creador. Juzga el ruido dentro de su sección, no con el criterio de la portada nacional.
 5. Cada índice de documento (0..N-1) debe aparecer EXACTAMENTE una vez (en un único clúster o en discardedIndices).
 6. "topicTitleEs" es una frase descriptiva neutra en español del hecho concreto (sujeto + verbo + complemento), no un tema ni un titular sensacionalista.
 7. Asigna "priority" según impacto real para un lector en España y consecuencias (alta / media / baja), nunca por viralidad. Normas técnicas del BOE, nombramientos y comunicados institucionales rutinarios son "baja" salvo que cambien derechos, precios o servicios para mucha gente.
@@ -95,7 +100,7 @@ export const ALERT_CATEGORIES = [
 ] as const;
 
 export const ExtractedClaimsSchema = z.object({
-  section: z.enum(["nacional", "internacional", "economia"]),
+  section: z.enum(SECTION_SLUGS),
   eventTopicHint: z.string(),
   // Lenient per claim: one malformed claim must not discard the whole document. Too-short quotes
   // are rejected later by the deterministic literal check (§1.3); extra claims are trimmed.
@@ -126,7 +131,7 @@ export const EXTRACTED_CLAIMS_JSON_SCHEMA: Record<string, unknown> = {
   additionalProperties: false,
   required: ["section", "eventTopicHint", "claims", "signals"],
   properties: {
-    section: { type: "string", enum: ["nacional", "internacional", "economia"] },
+    section: { type: "string", enum: [...SECTION_SLUGS] },
     eventTopicHint: { type: "string" },
     claims: {
       type: "array",
@@ -191,15 +196,24 @@ Rúbrica de señales (piensa en un lector que vive en España; nunca valores cli
 - "alertCategory": la categoría del aviso cuando utilidadInmediata es alto (meteorologia, transporte, huelga, emergencia, salud_publica, suministros); en cualquier otro caso "ninguno".
 - "isStatementOnlyControversy": true si el acontecimiento consiste solo en declaraciones o reproches sin hechos ni consecuencias.`;
 
+/** Shortens an over-long field at a word boundary instead of rejecting the whole draft. */
+function clip(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
 export const DraftStorySchema = z.object({
-  headline: z.string().min(12).max(160),
-  summary: z.string().min(20).max(360),
+  headline: z.string().min(12).transform((t) => clip(t, 160)),
+  summary: z.string().min(20).transform((t) => clip(t, 420)),
   bodyParagraphs: z
     .array(z.string())
     .transform((paragraphs) => paragraphs.filter((p) => p.trim().length >= 20).slice(0, 6))
     .refine((paragraphs) => paragraphs.length >= 1, "El cuerpo necesita al menos un párrafo"),
-  whyHere: z.string().min(10).max(160),
-  updateSentence: z.string().min(10).max(220),
+  whyHere: z.string().min(10).transform((t) => clip(t, 180)),
+  updateSentence: z.string().min(10).transform((t) => clip(t, 260)),
 });
 
 export const DRAFT_STORY_JSON_SCHEMA: Record<string, unknown> = {
@@ -233,7 +247,10 @@ Reglas inquebrantables:
 9. "updateSentence" es una sola frase con la novedad más reciente del acontecimiento, para un lector que ya lo conocía.`;
 
 export const ClaimReconciliationSchema = z.object({
-  groups: z.array(z.array(z.number().int().nonnegative()).min(2)),
+  // One-element groups carry no information; they are dropped instead of failing the call
+  groups: z
+    .array(z.array(z.number().int().nonnegative()))
+    .transform((groups) => groups.filter((g) => g.length >= 2)),
 });
 
 export const CLAIM_RECONCILIATION_JSON_SCHEMA: Record<string, unknown> = {

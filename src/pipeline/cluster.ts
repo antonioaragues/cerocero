@@ -1,5 +1,6 @@
-import type { Env, SectionSlug } from "../types.ts";
+import { SECTION_SLUGS, type Env, type SectionSlug } from "../types.ts";
 import { isNonNewsNoise, isOutOfScopeUrl } from "../sources/rss.ts";
+import { outletOf } from "../sources/catalog.ts";
 import {
   getActiveEventsByIds,
   getRecentActiveEvents,
@@ -84,11 +85,12 @@ export function selectDiverseDocsForCluster(
   const sorted = [...docs].sort((a, b) => scoreOf(b) - scoreOf(a));
 
   const picked: UnprocessedDocumentRow[] = [];
-  const seenSources = new Set<string>();
+  const seenOutlets = new Set<string>();
   for (const doc of sorted) {
     if (picked.length >= maxDocs) break;
-    if (!seenSources.has(doc.source_id)) {
-      seenSources.add(doc.source_id);
+    const outlet = outletOf(doc.source_id);
+    if (!seenOutlets.has(outlet)) {
+      seenOutlets.add(outlet);
       picked.push(doc);
     }
   }
@@ -100,6 +102,12 @@ export function selectDiverseDocsForCluster(
  * presence of a competent official source. Low-priority stories told by a single source are
  * not worth extraction tokens and are retired so they are not re-clustered every run.
  */
+/** Sections whose low-priority single-source stories are retired instead of extracted. */
+const HARD_NEWS_SECTIONS = new Set<SectionSlug>(["nacional", "internacional"]);
+
+/** Clusters guaranteed per section in every edition, so no section is left empty. */
+export const PER_SECTION_GUARANTEE = 3;
+
 export function rankClusters(
   clusters: Array<Omit<PlannedCluster, "docsToExtract"> & { docs: UnprocessedDocumentRow[] }>,
   maxClusters: number,
@@ -110,7 +118,14 @@ export function rankClusters(
 
   for (const c of clusters) {
     const hasLevelA = c.docs.some((d) => d.default_level === "A");
-    if (c.priority === "baja" && c.distinctSourcesCount <= 1 && !c.existingEventId) {
+    // Hard-news sections: a low-priority single-source story is not worth extraction tokens.
+    // Thematic sections (tecnología, ciencia, cultura...) live on such stories, so they are kept.
+    if (
+      c.priority === "baja" &&
+      c.distinctSourcesCount <= 1 &&
+      !c.existingEventId &&
+      HARD_NEWS_SECTIONS.has(c.section)
+    ) {
       retiredDocIds.push(...c.allDocIds);
       continue;
     }
@@ -134,9 +149,11 @@ export function rankClusters(
   // Guarantee every section gets its strongest stories before filling by global rank
   const selected: PlannedCluster[] = [];
   const selectedIds = new Set<string>();
-  for (const sec of ["nacional", "internacional", "economia"] as SectionSlug[]) {
-    for (const item of scored.filter((c) => c.section === sec && c.priority !== "baja").slice(0, 2)) {
-      if (selected.length >= maxClusters) break;
+  // Round-robin: the best cluster of every section, then the second best, up to the guarantee
+  for (let round = 0; round < PER_SECTION_GUARANTEE; round += 1) {
+    for (const sec of SECTION_SLUGS) {
+      const item = scored.filter((c) => c.section === sec)[round];
+      if (!item || selected.length >= maxClusters) continue;
       selectedIds.add(item.clusterId);
       selected.push(item);
     }
@@ -263,7 +280,7 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
         priority: c.priority,
         docs,
         allDocIds: docs.map((d) => d.id),
-        distinctSourcesCount: new Set(docs.map((d) => d.source_id)).size,
+        distinctSourcesCount: new Set(docs.map((d) => outletOf(d.source_id))).size,
       };
     })
     .filter((c) => c.docs.length > 0);

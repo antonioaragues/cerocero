@@ -3,9 +3,9 @@ import { filterFreshItems } from "../src/pipeline/ingest.ts";
 import { matchExistingEvent, rankClusters } from "../src/pipeline/cluster.ts";
 import { isWireReproduction } from "../src/pipeline/extract.ts";
 import { isOutOfScopeUrl } from "../src/sources/rss.ts";
-import { ExtractedClaimsSchema } from "../src/llm/prompts.ts";
-import { mergeEventSignals, parseEventSignals, type UnprocessedDocumentRow } from "../src/db/repository.ts";
-import type { EventSignals, ParsedFeedItem } from "../src/types.ts";
+import { ClaimReconciliationSchema, DraftStorySchema, ExtractedClaimsSchema } from "../src/llm/prompts.ts";
+import { imageMatchesTopic, mergeEventSignals, parseEventSignals, type UnprocessedDocumentRow } from "../src/db/repository.ts";
+import type { EventSignals, ParsedFeedItem, SectionSlug } from "../src/types.ts";
 
 function item(publishedAt: string): ParsedFeedItem {
   return {
@@ -41,7 +41,7 @@ function doc(id: string, sourceId: string, overrides: Partial<UnprocessedDocumen
 
 function cluster(
   clusterId: string,
-  section: "nacional" | "internacional" | "economia",
+  section: SectionSlug,
   priority: "alta" | "media" | "baja",
   docs: UnprocessedDocumentRow[],
   existingEventId: string | null = null
@@ -215,5 +215,61 @@ describe("ExtractedClaimsSchema tolerance", () => {
       "El Congreso aprueba la reforma",
       "Cita demasiado corta pero texto válido",
     ]);
+  });
+});
+
+describe("rankClusters per-section guarantee", () => {
+  it("keeps low-priority single-source stories of thematic sections and spreads the budget", () => {
+    const { selected, retiredDocIds } = rankClusters(
+      [
+        cluster("n1", "nacional", "alta", [doc("a", "s1"), doc("b", "s2"), doc("c", "s3")]),
+        cluster("n2", "nacional", "alta", [doc("d", "s4"), doc("e", "s5")]),
+        cluster("cult", "cultura", "baja", [doc("f", "elpais-cultura")]),
+        cluster("sci", "ciencia", "baja", [doc("g", "nature")]),
+        cluster("boe", "nacional", "baja", [doc("h", "boe")]),
+      ],
+      3,
+      4
+    );
+    expect(selected.map((c) => c.clusterId)).toEqual(["n1", "sci", "cult"]);
+    expect(retiredDocIds).toEqual(["h"]);
+  });
+});
+
+describe("draft and reconciliation schema tolerance", () => {
+  it("shortens an over-long whyHere instead of losing the whole draft", () => {
+    const parsed = DraftStorySchema.parse({
+      headline: "El Congreso aprueba la reforma del transporte ferroviario",
+      summary: "La norma reorganiza la gestión de Cercanías y entra en vigor en enero.",
+      bodyParagraphs: ["Primer párrafo con contenido suficiente para el cuerpo de la noticia."],
+      whyHere: "Afecta a millones de usuarios de Cercanías en toda España ".repeat(6),
+      updateSentence: "El texto se publica hoy en el BOE.",
+    });
+    expect(parsed.whyHere.length).toBeLessThanOrEqual(180);
+    expect(parsed.whyHere.endsWith("…")).toBe(true);
+  });
+
+  it("drops one-element groups from the reconciliation output", () => {
+    expect(ClaimReconciliationSchema.parse({ groups: [[0], [1, 2]] }).groups).toEqual([[1, 2]]);
+  });
+});
+
+describe("imageMatchesTopic (§4.3 photo belongs to the story)", () => {
+  it("accepts a photo from a document about the same story", () => {
+    expect(
+      imageMatchesTopic(
+        "Las pensiones subirán un 3,5% en 2027 con el dato del IPC",
+        "Las pensiones contributivas subirán un 3,5% en 2027"
+      )
+    ).toBe(true);
+  });
+
+  it("rejects a photo from a side article about something else", () => {
+    expect(
+      imageMatchesTopic(
+        "Sánchez y Feijóo chocan en el debate a cuatro",
+        "Las pensiones contributivas subirán un 3,5% en 2027"
+      )
+    ).toBe(false);
   });
 });

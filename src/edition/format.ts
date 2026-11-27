@@ -4,6 +4,9 @@ export const SECTION_LABELS: Record<SectionSlug, SectionLabel> = {
   nacional: "Nacional",
   internacional: "Internacional",
   economia: "Economía",
+  tecnologia: "Tecnología",
+  ciencia: "Ciencia",
+  cultura: "Cultura",
 };
 
 export function formatTimeMadrid(isoString: string): string {

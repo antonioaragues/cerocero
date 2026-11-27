@@ -82,3 +82,17 @@ export async function ingestSources(
 
   return summary;
 }
+
+export function mergeIngestSummaries(parts: IngestSummary[]): IngestSummary {
+  return parts.reduce<IngestSummary>(
+    (acc, p) => ({
+      sourcesChecked: acc.sourcesChecked + p.sourcesChecked,
+      newDocumentsCount: acc.newDocumentsCount + p.newDocumentsCount,
+      modifiedFeeds: acc.modifiedFeeds + p.modifiedFeeds,
+      failedFeeds: acc.failedFeeds + p.failedFeeds,
+      failedSources: [...acc.failedSources, ...p.failedSources],
+      staleItemsSkipped: acc.staleItemsSkipped + p.staleItemsSkipped,
+    }),
+    { sourcesChecked: 0, newDocumentsCount: 0, modifiedFeeds: 0, failedFeeds: 0, failedSources: [], staleItemsSkipped: 0 }
+  );
+}

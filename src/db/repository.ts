@@ -14,7 +14,7 @@ import type {
   SourceConfig,
 } from "../types.ts";
 import { SOURCE_CATALOG } from "../sources/catalog.ts";
-import { findMatchingClaim, slugifyHeadline } from "../verification/clustering.ts";
+import { findMatchingClaim, slugifyHeadline, tokenizeSignificant } from "../verification/clustering.ts";
 import {
   detectSubstantialUpdate,
   evaluateClaimState,
@@ -279,24 +279,34 @@ export async function markDocumentsProcessed(db: D1Database, ids: string[]): Pro
 export async function selectEventsToDraft(
   db: D1Database,
   dirtyEventIds: string[],
-  maxTotal: number
+  maxTotal: number,
+  perSection = 2
 ): Promise<string[]> {
   const selected = dirtyEventIds.slice(0, maxTotal);
   if (selected.length >= maxTotal) return selected;
 
   const cutoffIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  // Each section gets its strongest undrafted stories even when they would never reach the
+  // front page (a culture or science story is rarely «important», but its section needs it);
+  // then the global backlog by importance.
   const res = await db
     .prepare(
-      `SELECT id FROM events
+      `SELECT id, section, importance_score,
+              ROW_NUMBER() OVER (PARTITION BY section ORDER BY importance_score DESC) AS rn
+       FROM events
        WHERE status = 'activo' AND drafted_at IS NULL AND last_substantial_update_at >= ?
-         AND importance_score >= 12
-       ORDER BY importance_score DESC
-       LIMIT ?`
+         AND (SELECT COUNT(*) FROM claims c WHERE c.event_id = events.id) > 0
+       ORDER BY importance_score DESC`
     )
-    .bind(cutoffIso, maxTotal)
-    .all<{ id: string }>();
+    .bind(cutoffIso)
+    .all<{ id: string; section: string; importance_score: number; rn: number }>();
 
-  for (const row of res.results ?? []) {
+  const rows = res.results ?? [];
+  for (const row of rows.filter((r) => r.rn <= perSection)) {
+    if (selected.length >= maxTotal) break;
+    if (!selected.includes(row.id)) selected.push(row.id);
+  }
+  for (const row of rows.filter((r) => r.importance_score >= 12)) {
     if (selected.length >= maxTotal) break;
     if (!selected.includes(row.id)) selected.push(row.id);
   }
@@ -381,6 +391,14 @@ export interface PersistDocumentOutcome {
   importanceScore: number;
   qualifiesForAlert: boolean;
   activatedLiveMode: boolean;
+}
+
+/** True when a document's headline shares at least two significant words with the event topic. */
+export function imageMatchesTopic(documentTitle: string, topic: string): boolean {
+  const topicTokens = tokenizeSignificant(topic);
+  let shared = 0;
+  for (const t of tokenizeSignificant(documentTitle)) if (topicTokens.has(t)) shared += 1;
+  return shared >= 2;
 }
 
 /** Minutes without substantial updates before an event leaves «En vivo / Crítico» mode (§7). */
@@ -738,9 +756,12 @@ export async function persistExtractedDocumentIntoEvent(
   // Keep the first photo: documents are persisted best-first (official, first-hand, with image),
   // so later documents (often side angles of the story) never replace a representative picture.
   // A wire photo is upgraded only by a first-hand outlet's photo (§4.3).
+  // The photo must belong to this story: a side article (e.g. a debate piece that mentions
+  // pensions) carries a picture of something else.
   const currentFromWire = Boolean(eventRow?.image_url) && eventRow?.image_credit_wire === 1;
   const shouldUpdateImage =
     Boolean(input.doc.image_url) &&
+    imageMatchesTopic(input.doc.title, input.topicHint) &&
     (!eventRow?.image_url || (currentFromWire && !input.doc.detected_origin));
 
   await db

@@ -13,8 +13,9 @@ import {
 import { verifyLiteralQuote } from "../verification/literal.ts";
 import type { PlannedCluster } from "./cluster.ts";
 import { reconcileEventClaims } from "./reconcile.ts";
+import { outletOf } from "../sources/catalog.ts";
 
-/** Wire origin keys published first-hand by the agencies in the catalog. */
+/** Wire origin keys published first-hand by the agencies in the catalog (keyed by outlet). */
 const AGENCY_OWN_WIRE: Record<string, string> = {
   efe: "wire:efe",
   europapress: "wire:europa-press",
@@ -27,7 +28,7 @@ const AGENCY_OWN_WIRE: Record<string, string> = {
  */
 export function isWireReproduction(sourceId: string, detectedOrigin: string | null): boolean {
   if (!detectedOrigin) return false;
-  return AGENCY_OWN_WIRE[sourceId] !== detectedOrigin;
+  return AGENCY_OWN_WIRE[outletOf(sourceId)] !== detectedOrigin;
 }
 
 /** Events scoring below this never reach any list, so drafting them only costs tokens. */
@@ -119,7 +120,8 @@ export async function extractAndPersistClusters(
               stance: claim.stance,
               level: cappedLevel,
               isCompetent: claim.isCompetentPrimary && cappedLevel === "A",
-              originKey: doc.detected_origin ?? `source:${doc.source_id}`,
+              // Same outlet = same origin, whichever of its feeds published it
+              originKey: doc.detected_origin ?? `source:${outletOf(doc.source_id)}`,
             });
           }
 

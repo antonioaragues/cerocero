@@ -80,6 +80,15 @@ export function scoreEvent(event: RankableEvent, nowMs: number): RankedEvent {
   };
 }
 
+/**
+ * The front page is a short list (§4.1): a story told by one outlet with nothing confirmed only
+ * gets there when its impact is high. Otherwise it stays in its section until another origin or an
+ * official source backs it.
+ */
+export function isCorroboratedOrMajor(e: RankableEvent): boolean {
+  return e.independentOrigins >= 2 || e.confirmedCount > 0 || e.signals?.impacto === "alto";
+}
+
 function byScoreThenRecency(a: RankedEvent, b: RankedEvent): number {
   if (b.score !== a.score) return b.score - a.score;
   return a.hoursSinceUpdate - b.hoursSinceUpdate;
@@ -122,7 +131,8 @@ export function rankEditionEvents(events: RankableEvent[], nowMs: number = Date.
       (e) =>
         !alertIds.has(e.id) &&
         e.score >= IMPORTANCE_WEIGHTS.frontPageThreshold &&
-        e.hoursSinceUpdate <= RANKING_LIMITS.frontMaxAgeHours
+        e.hoursSinceUpdate <= RANKING_LIMITS.frontMaxAgeHours &&
+        isCorroboratedOrMajor(e)
     )
     .slice(0, RANKING_LIMITS.maxFront);
 
@@ -140,6 +150,9 @@ export function rankEditionEvents(events: RankableEvent[], nowMs: number = Date.
     nacional: [],
     internacional: [],
     economia: [],
+    tecnologia: [],
+    ciencia: [],
+    cultura: [],
   };
   for (const e of ranked) {
     const list = sections[e.section];

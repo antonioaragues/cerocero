@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Propuesta B · Mapa de certeza</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f6f5f1; --card: #fdfdfb; --ink: #121413; --muted: #5d625f; --rule: #dcded8;
+      --confirmed: #2f6b4f; --attributed: #5b7aa0; --disputed: #b7792a; --open: #b9bcb5; --alert: #8c1d24;
+      --serif: "Newsreader", Georgia, serif; --sans: "IBM Plex Sans", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1216px; margin: 0 auto; padding: 1.75rem 2rem 6rem; }
+
+    header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 1rem; border-bottom: 1px solid var(--ink); padding-bottom: 1rem; }
+    .brand { margin: 0; font: 600 2.6rem/1 var(--serif); letter-spacing: -0.02em; }
+    .dateline { margin: .35rem 0 0; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+    .legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: 13px; color: var(--muted); justify-content: flex-end; }
+    .legend span { display: inline-flex; align-items: center; gap: .35rem; }
+    .legend i { width: 14px; height: 8px; border-radius: 2px; display: inline-block; }
+    .intro { margin: 1rem 0 1.5rem; max-width: 62ch; font: 400 1.15rem/1.5 var(--serif); color: #2b2f2d; }
+
+    .alerts { display: flex; gap: 1rem; align-items: baseline; padding: .6rem 0; margin-bottom: 1.25rem; border-bottom: 1px solid var(--rule); font-size: 15px; }
+    .alerts b { color: var(--alert); font-weight: 600; }
+
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 1.1rem 1.15rem 1rem; display: flex; flex-direction: column; gap: .55rem; transition: border-color .16s; }
+    .card:hover { border-color: var(--ink); }
+    .card.lead { grid-column: span 2; grid-row: span 2; }
+    .card.lead h3 { font-size: 2.1rem; }
+    .card .img { aspect-ratio: 16/9; overflow: hidden; background: #e8e9e4; margin: -.25rem 0 .25rem; border-radius: 2px; }
+    .card .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sec { font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+    .card h3 { margin: 0; font: 500 1.3rem/1.22 var(--serif); letter-spacing: -0.01em; }
+
+    .bar { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: var(--open); }
+    .bar span { display: block; height: 100%; }
+    .bar-label { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -.2rem; }
+
+    .fact, .question { margin: 0; font-size: 14.5px; line-height: 1.45; padding-left: .7rem; border-left: 2px solid; }
+    .fact { border-color: var(--confirmed); }
+    .fact.attr { border-color: var(--attributed); }
+    .question { border-color: var(--disputed); color: #3c403e; }
+    .fact em, .question em { font-style: normal; font-weight: 600; display: block; font-size: 12px; letter-spacing: .02em; color: var(--muted); }
+
+    footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--ink); text-align: center; color: var(--muted); font-size: 14px; }
+    footer p { margin: 0 0 .25rem; font: 500 1.4rem var(--serif); color: var(--ink); }
+    @media (max-width: 980px) { .grid { grid-template-columns: repeat(2, 1fr); } header { grid-template-columns: 1fr; } .legend { justify-content: flex-start; } }
+    @media (max-width: 640px) { .wrap { padding: 1.25rem 1rem 6rem; } .grid { grid-template-columns: 1fr; } .card.lead { grid-column: auto; grid-row: auto; } .card.lead h3 { font-size: 1.6rem; } }
+  </style>
+  <style id="switcher-css"></style>
+</head>
+<body>
+  <div class="wrap" id="root">Cargando…</div>
+  <script type="module">
+    import { esc, ago, loadEdition, frontStories, claimCounts, storyLink, proposalNav, SWITCHER_CSS } from "/design/propuestas/common.js";
+    document.getElementById("switcher-css").textContent = SWITCHER_CSS;
+    const e = await loadEdition();
+
+    function bar(c) {
+      const total = c.confirmado + c.segun + c.enDisputa + c.abierto || 1;
+      const seg = (n, color) => (n ? `<span style="width:${(n / total) * 100}%;background:var(${color})"></span>` : "");
+      return `<div class="bar" role="img" aria-label="${c.confirmado} confirmadas, ${c.segun} atribuidas, ${c.enDisputa} en disputa, ${c.abierto} abiertas">
+        ${seg(c.confirmado, "--confirmed")}${seg(c.segun, "--attributed")}${seg(c.enDisputa, "--disputed")}${seg(c.abierto, "--open")}</div>
+        <div class="bar-label">${c.confirmado} confirmado · ${c.segun} según · ${c.enDisputa + c.abierto} sin resolver</div>`;
+    }
+
+    function card(s, i) {
+      const c = claimCounts(s);
+      const confirmed = s.claims?.confirmado?.[0];
+      const attributed = s.claims?.segun?.[0];
+      const unknown = s.claims?.abierto?.[0] || s.claims?.enDisputa?.[0];
+      const fact = confirmed
+        ? `<p class="fact"><em>Lo confirmado</em>${esc(confirmed.text)}</p>`
+        : attributed
+          ? `<p class="fact attr"><em>Según ${esc(attributed.proofLabel.split(" · ")[0])}</em>${esc(attributed.text)}</p>`
+          : "";
+      const q = unknown ? `<p class="question"><em>Lo que no se sabe</em>${esc(unknown.text)}</p>` : "";
+      return `
+        <a class="card ${i === 0 ? "lead" : ""}" href="${storyLink(s)}">
+          <div class="sec"><span>${esc(s.section)}</span><span>${s.independentOrigins} ${s.independentOrigins === 1 ? "origen" : "orígenes"} · ${esc(ago(s.updatedAtIso))}</span></div>
+          ${i === 0 && s.image ? `<div class="img"><img src="${esc(s.image)}" alt="" referrerpolicy="no-referrer"></div>` : ""}
+          <h3>${esc(s.headline)}</h3>
+          ${bar(c)}
+          ${fact}${i === 0 ? q : ""}
+        </a>`;
+    }
+
+    const stories = frontStories(e);
+    document.getElementById("root").innerHTML = `
+      <header>
+        <div>
+          <h1 class="brand">Portada</h1>
+          <p class="dateline">${esc(e.editionDate)} · Edición de las ${esc(e.editionTime)} (${esc(ago(e.publishedAtIso))})</p>
+        </div>
+        <div class="legend" aria-label="Leyenda">
+          <span><i style="background:var(--confirmed)"></i>Confirmado</span>
+          <span><i style="background:var(--attributed)"></i>Según una fuente</span>
+          <span><i style="background:var(--disputed)"></i>En disputa</span>
+          <span><i style="background:var(--open)"></i>Abierto</span>
+        </div>
+      </header>
+      <p class="intro">Cada historia muestra cuánto de lo que se cuenta está comprobado. Lo confirmado se afirma; lo demás se atribuye o se marca como pendiente.</p>
+      ${e.alerts.length ? `<div class="alerts"><b>Avisos</b>${e.alerts.map((a) => `<a href="/#historia/${esc(a.storyId)}">${esc(a.shortTitle)}</a>`).join(" · ")}</div>` : ""}
+      <div class="grid">${stories.map(card).join("")}</div>
+      <footer><p>Estás al día</p>${stories.length} historias de ${e.totalSources} fuentes</footer>
+      ${proposalNav("B")}`;
+  </script>
+</body>
+</html>

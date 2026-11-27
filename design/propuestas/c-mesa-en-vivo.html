@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Propuesta C · Mesa en vivo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f9f9f7; --ink: #121413; --band: #151917; --muted: #5d625f; --rule: #dcded8;
+      --accent: #19385a; --live: #c0392b; --alert: #8c1d24;
+      --serif: "Newsreader", Georgia, serif; --sans: "IBM Plex Sans", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+
+    .band { background: var(--band); color: #eceee9; }
+    .band-inner { max-width: 1216px; margin: 0 auto; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .brand { margin: 0; font: 600 2rem/1 var(--serif); letter-spacing: -0.02em; }
+    .pulse { display: inline-flex; align-items: center; gap: .55rem; font-size: 14px; color: #c9ccc6; font-variant-numeric: tabular-nums; }
+    .pulse i { width: 9px; height: 9px; border-radius: 50%; background: #3fb27f; box-shadow: 0 0 0 0 rgba(63,178,127,.6); animation: ping 2s infinite; }
+    @keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(63,178,127,.55); } 70% { box-shadow: 0 0 0 9px rgba(63,178,127,0); } 100% { box-shadow: 0 0 0 0 rgba(63,178,127,0); } }
+    .alerts { background: var(--alert); color: #fff; }
+    .alerts .band-inner { padding: .5rem 2rem; font-size: 14px; justify-content: flex-start; }
+
+    .layout { max-width: 1216px; margin: 0 auto; padding: 1.5rem 2rem 6rem; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 2.5rem; }
+    h2.col { margin: 0 0 .75rem; font: 600 13px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+
+    .row { display: grid; grid-template-columns: 5.2rem 1fr 150px; gap: 1rem; padding: 1.1rem 0; border-top: 1px solid var(--rule); align-items: start; }
+    .row:first-of-type { border-top: 2px solid var(--ink); }
+    .when { font-variant-numeric: tabular-nums; }
+    .when b { display: block; font: 600 1.35rem/1.1 var(--sans); }
+    .when span { font-size: 12.5px; color: var(--muted); }
+    .row h3 { margin: 0 0 .3rem; font: 500 1.3rem/1.25 var(--serif); letter-spacing: -0.01em; }
+    .row.lead h3 { font-size: 1.9rem; }
+    .row p { margin: 0; font-size: 15px; color: #2b2f2d; }
+    .latest { margin-top: .5rem; font-size: 14px; padding: .4rem .6rem; background: #eef1ec; border-radius: 3px; }
+    .latest b { color: var(--accent); font-weight: 600; }
+    .tags { margin-top: .45rem; font-size: 12.5px; color: var(--muted); }
+    .live { color: var(--live); font-weight: 600; }
+    .thumb { aspect-ratio: 4/3; overflow: hidden; background: #e8e9e4; border-radius: 2px; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .row:hover h3 { color: var(--accent); }
+
+    aside { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; }
+    .feed { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--ink); }
+    .feed li { position: relative; padding: 0 0 1rem 1rem; }
+    .feed li::before { content: ""; position: absolute; left: -6px; top: .45rem; width: 10px; height: 10px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); }
+    .feed li.fresh::before { background: var(--live); border-color: var(--live); }
+    .feed time { font: 600 13px var(--sans); font-variant-numeric: tabular-nums; }
+    .feed .story { display: block; font: 500 14.5px/1.3 var(--serif); margin: .1rem 0; }
+    .feed p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } aside { position: static; max-height: none; order: -1; } .feed { display: flex; gap: 1rem; overflow-x: auto; border-left: 0; border-top: 2px solid var(--ink); padding-top: .75rem; } .feed li { flex: 0 0 240px; padding: 0; } .feed li::before { display: none; } }
+    @media (max-width: 640px) { .band-inner, .layout { padding-left: 1rem; padding-right: 1rem; } .row { grid-template-columns: 4rem 1fr; } .thumb { display: none; } .row.lead h3 { font-size: 1.5rem; } }
+  </style>
+  <style id="switcher-css"></style>
+</head>
+<body>
+  <div id="root">Cargando…</div>
+  <script type="module">
+    import { esc, ago, hour, loadEdition, frontStories, storyLink, proposalNav, SWITCHER_CSS } from "/design/propuestas/common.js";
+    document.getElementById("switcher-css").textContent = SWITCHER_CSS;
+    const e = await loadEdition();
+
+    function nextRevision() {
+      const now = new Date();
+      const next = new Date(now);
+      next.setSeconds(0, 0);
+      next.setMinutes(Math.ceil((now.getMinutes() + 0.01) / 15) * 15);
+      return Math.max(1, Math.round((next - now) / 60000));
+    }
+
+    const stories = frontStories(e);
+    // «Lo último»: every substantial update across the front page, newest first
+    const feed = stories
+      .flatMap((s) => (s.timeline || []).slice(0, 3).map((t, idx) => ({ s, t, iso: idx === 0 ? s.updatedAtIso : null })))
+      .filter((x) => x.t.time && !x.t.time.includes("·"))
+      .sort((a, b) => b.t.time.localeCompare(a.t.time))
+      .slice(0, 18);
+
+    function row(s, i) {
+      const last = s.storyUpdateSinceVisit;
+      return `
+        <a class="row ${i === 0 ? "lead" : ""}" href="${storyLink(s)}">
+          <div class="when"><b>${esc(hour(s.updatedAtIso))}</b><span>${esc(ago(s.updatedAtIso))}</span></div>
+          <div>
+            <h3>${esc(s.headline)}</h3>
+            ${i < 6 ? `<p>${esc(s.summary)}</p>` : ""}
+            ${last && i < 8 ? `<div class="latest"><b>Última novedad:</b> ${esc(last)}</div>` : ""}
+            <div class="tags">${s.isLive ? '<span class="live">● En directo</span> · ' : ""}${esc(s.section)} · ${esc(s.meta)}</div>
+          </div>
+          ${s.image && i < 6 ? `<div class="thumb"><img src="${esc(s.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>` : "<div></div>"}
+        </a>`;
+    }
+
+    document.getElementById("root").innerHTML = `
+      <div class="band"><div class="band-inner">
+        <h1 class="brand">Portada</h1>
+        <span class="pulse"><i></i>Edición viva · actualizada ${esc(ago(e.publishedAtIso))} · próxima revisión en ${nextRevision()} min</span>
+      </div></div>
+      ${e.alerts.length ? `<div class="alerts"><div class="band-inner"><b>Avisos&nbsp;</b> ${e.alerts.map((a) => `<a href="/#historia/${esc(a.storyId)}">${esc(a.shortTitle)}</a>`).join(" · ")}</div></div>` : ""}
+      <div class="layout">
+        <main>
+          <h2 class="col">Lo importante ahora</h2>
+          ${stories.map(row).join("")}
+        </main>
+        <aside>
+          <h2 class="col">Lo último</h2>
+          <ol class="feed">${feed
+            .map(({ s, t }, idx) => `<li class="${idx < 3 ? "fresh" : ""}"><time>${esc(t.time)}</time><a class="story" href="${storyLink(s)}">${esc(s.headline)}</a><p>${esc(t.text)}</p></li>`)
+            .join("")}</ol>
+        </aside>
+      </div>
+      ${proposalNav("C")}`;
+  </script>
+</body>
+</html>

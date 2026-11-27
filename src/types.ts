@@ -12,7 +12,10 @@ export type ClaimState =
 
 export type EvidenceStance = "apoya" | "contradice";
 
-export type SectionSlug = "nacional" | "internacional" | "economia";
+/** Sections (§4.1). Deportes stays out of scope. */
+export const SECTION_SLUGS = ["nacional", "internacional", "economia", "tecnologia", "ciencia", "cultura"] as const;
+
+export type SectionSlug = (typeof SECTION_SLUGS)[number];
 
 export type SourceKind = "oficial" | "agencia" | "medio" | "social_oficial";
 
@@ -24,6 +27,11 @@ export interface SourceConfig {
   kind: SourceKind;
   defaultLevel: EvidenceLevel;
   sectionHint: SectionSlug;
+  /**
+   * Outlet identity for independence checks (§3.1). Several feeds of the same outlet (e.g. El País
+   * portada and El País Economía) share it, so an outlet never corroborates itself. Defaults to id.
+   */
+  outlet?: string;
   language: "es" | "en" | "fr" | "de";
   feedUrl: string;
   siteUrl: string;
@@ -145,7 +153,7 @@ export interface EditionClaimView {
   quote?: string;
 }
 
-export type SectionLabel = "Nacional" | "Internacional" | "Economía";
+export type SectionLabel = "Nacional" | "Internacional" | "Economía" | "Tecnología" | "Ciencia" | "Cultura";
 
 export interface EditionStoryView {
   id: string;
