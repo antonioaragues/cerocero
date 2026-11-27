@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rankEditionEvents, RANKING_LIMITS, type RankableEvent } from "../src/edition/ranking.ts";
+import { isNearDuplicateHeadline, rankEditionEvents, RANKING_LIMITS, type RankableEvent } from "../src/edition/ranking.ts";
 import type { EventSignals } from "../src/types.ts";
 
 const NOW = Date.parse("2026-11-27T10:00:00Z");
@@ -108,5 +108,65 @@ describe("rankEditionEvents (§3.5 & §4.1)", () => {
     );
     expect(ranked.sections.economia.map((e) => e.id)).toEqual(["eco-high", "eco-low"]);
     expect(ranked.sections.internacional.map((e) => e.id)).toEqual(["intl"]);
+  });
+});
+
+describe("near-duplicate protection", () => {
+  it("keeps only the strongest version of the same story in a section", () => {
+    const ranked = rankEditionEvents(
+      [
+        event("strong", {
+          section: "economia",
+          independentOrigins: 4,
+          headline: "Las pensiones contributivas subirán un 3,5% en 2027 tras el dato de inflación",
+        }),
+        event("weak", {
+          section: "economia",
+          independentOrigins: 1,
+          headline: "Las pensiones contributivas subirán un 3,5% en 2027 según las previsiones",
+        }),
+        event("other", { section: "economia", headline: "El BCE mantiene los tipos de interés" }),
+      ],
+      NOW
+    );
+    const ids = [...ranked.featured, ...ranked.compact].map((e) => e.id);
+    expect(ids).toContain("strong");
+    expect(ids).not.toContain("weak");
+    expect(ids).toContain("other");
+  });
+
+  it("does not merge different stories that share a few words", () => {
+    expect(
+      isNearDuplicateHeadline(
+        "La Policía Nacional detiene a tres hombres por un secuestro en Calatayud",
+        "La Policía Nacional detiene a un hombre por un robo en Sevilla"
+      )
+    ).toBe(false);
+  });
+});
+
+describe("isNearDuplicateHeadline on real edition pairs", () => {
+  it("detects the duplicated pensions story seen in a real edition", () => {
+    expect(
+      isNearDuplicateHeadline(
+        "Las pensiones contributivas subirán un 3,5% en 2027 tras el dato de inflación de noviembre",
+        "Las pensiones contributivas subirán un 3,5% en 2027 según las previsiones de la Seguridad Social"
+      )
+    ).toBe(true);
+  });
+
+  it("keeps distinct stories from the same edition apart", () => {
+    expect(
+      isNearDuplicateHeadline(
+        "Fallece una mujer tras ser apuñalada por su expareja en un domicilio de Bilbao",
+        "El autor confeso del crimen de Bullas ingresa en prisión tras entregarse en Santander"
+      )
+    ).toBe(false);
+    expect(
+      isNearDuplicateHeadline(
+        "Dos técnicos italianos mueren en un ataque en Kuwait",
+        "Egipto detiene a un conductor por el accidente de un camión cisterna que causó 31 muertos"
+      )
+    ).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import type { EventSignals, SectionSlug } from "../types.ts";
 import { computeImportanceScore, IMPORTANCE_WEIGHTS } from "../verification/scoring.ts";
+import { tokenizeSignificant } from "../verification/clustering.ts";
 
 /**
  * Deterministic front-page selection (§3.5 & §4.1), recomputed on every publication so the
@@ -15,6 +16,8 @@ export interface RankableEvent {
   confirmedCount: number;
   lastSubstantialUpdateAt: string;
   liveMode: boolean;
+  /** Used only to hide near-identical duplicates of the same story */
+  headline?: string;
 }
 
 export interface RankedEvent extends RankableEvent {
@@ -82,8 +85,32 @@ function byScoreThenRecency(a: RankedEvent, b: RankedEvent): number {
   return a.hoursSinceUpdate - b.hoursSinceUpdate;
 }
 
+/**
+ * True when two headlines of the same section tell the same story (≥ 4 shared significant words
+ * covering 55% of the shorter one). Last line of defence against duplicated events (§3.3 fusión).
+ */
+export function isNearDuplicateHeadline(a: string, b: string): boolean {
+  const ta = tokenizeSignificant(a);
+  const tb = tokenizeSignificant(b);
+  let shared = 0;
+  for (const t of ta) if (tb.has(t)) shared += 1;
+  return shared >= 4 && shared / Math.max(1, Math.min(ta.size, tb.size)) >= 0.55;
+}
+
+function dropNearDuplicates(sorted: RankedEvent[]): RankedEvent[] {
+  const kept: RankedEvent[] = [];
+  for (const e of sorted) {
+    const duplicate =
+      e.headline &&
+      kept.some((k) => k.section === e.section && k.headline && isNearDuplicateHeadline(k.headline, e.headline!));
+    if (!duplicate) kept.push(e);
+  }
+  return kept;
+}
+
 export function rankEditionEvents(events: RankableEvent[], nowMs: number = Date.now()): RankedEdition {
-  const ranked = events.map((e) => scoreEvent(e, nowMs)).sort(byScoreThenRecency);
+  // Highest-scoring version of a duplicated story wins
+  const ranked = dropNearDuplicates(events.map((e) => scoreEvent(e, nowMs)).sort(byScoreThenRecency));
 
   // «Avisos»: never duplicated in «Destacadas» (§4.1)
   const alerts = ranked.filter((e) => e.qualifiesForAlert).slice(0, RANKING_LIMITS.maxAlerts);

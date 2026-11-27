@@ -11,6 +11,7 @@ import {
   seedSourceCatalog,
 } from "./db/repository.ts";
 import { ingestSources } from "./pipeline/ingest.ts";
+import { publishCurrentEdition } from "./pipeline/publish.ts";
 import { DEMO_EDITION_SNAPSHOT } from "./demo-edition.ts";
 import { isOpenRouterConfigured } from "./llm/openrouter.ts";
 import { planScheduledAction, workflowInstanceId } from "./schedule.ts";
@@ -310,6 +311,12 @@ export default {
           200,
           "no-store"
         );
+      }
+
+      // Rebuild and publish the edition from D1 without any LLM call (e.g. after a manual correction)
+      if (url.pathname === "/api/admin/republish" && request.method === "POST") {
+        const publication = await publishCurrentEdition(env, { refreshLongGap: false });
+        return jsonResponse({ ok: true, ...publication }, 200, "no-store");
       }
 
       // Run exactly what one cron tick does (optionally simulating its time: ?time=ISO)

@@ -292,6 +292,7 @@ export async function buildEditionSnapshotFromD1(
     confirmedCount: r.confirmed_count,
     lastSubstantialUpdateAt: r.last_substantial_update_at,
     liveMode: isLiveNow(r, nowMs),
+    headline: r.headline,
   }));
 
   const ranked = rankEditionEvents(rankable, nowMs);

@@ -15,7 +15,7 @@ const RETRY = {
 } as const;
 
 /** Maximum events drafted per edition (new or changed first, then any undrafted backlog). */
-const MAX_DRAFTS_PER_EDITION = 16;
+const MAX_DRAFTS_PER_EDITION = 20;
 
 /**
  * Standard edition (§7, every 30 min) as a durable Cloudflare Workflow:
@@ -41,7 +41,7 @@ export class EditionWorkflow extends WorkflowEntrypoint<Env, EditionWorkflowPara
     );
 
     const clustered = await step.do("batch-cluster-documents", RETRY, async () =>
-      planClusters(this.env, { docLimit: 100, maxPerSource: 6, maxClusters: 16, docsPerCluster: 4 })
+      planClusters(this.env, { docLimit: 120, maxPerSource: 6, maxClusters: 22, docsPerCluster: 4 })
     );
 
     const extracted = await step.do("extract-and-persist-clusters", RETRY, async () =>

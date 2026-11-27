@@ -23,7 +23,8 @@ export const IMPORTANCE_WEIGHTS = {
   penaltyStatementOnlyControversy: 16,
   /** Extra penalty for a story told by a single origin with nothing confirmed */
   penaltySingleUnconfirmedOrigin: 10,
-  frontPageThreshold: 26,
+  // Low enough for a serious story attributed to a single identifiable source (§3.2 «Noticias en desarrollo»)
+  frontPageThreshold: 22,
   /** Minimum score for a story to be shown with a summary in «Destacadas» (§4.1) */
   featuredThreshold: 48,
   alertUtilidadThreshold: 12,
