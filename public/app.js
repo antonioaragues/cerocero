@@ -1,5 +1,5 @@
 /**
- * Portada · Briefing
+ * cerocero · Briefing
  *
  * List policy (ESPECIFICACIONES §4.1):
  * - «Lo importante»: the edition's front list, ordered by importance (computed server-side with
@@ -492,7 +492,7 @@ function renderStoryNotFound() {
 }
 
 function renderStory(story) {
-  document.title = `${story.headline} · Portada`;
+  document.title = `${story.headline} · cerocero`;
   const seenBefore = state.seenAtStart[story.id];
   const hasUpdate =
     Boolean(seenBefore) &&
@@ -607,7 +607,7 @@ async function showStory(id) {
 }
 
 function renderMethod() {
-  document.title = "Cómo se elabora · Portada";
+  document.title = "Cómo se elabora · cerocero";
   appRoot.innerHTML = `
     <article class="method">
       <div class="story-nav"><a class="back" href="${esc(state.lastListHash)}">← ${esc(LIST_LABELS[state.listContext.list] || state.listContext.list)}</a></div>
@@ -659,7 +659,7 @@ function render({ restoreScroll = false } = {}) {
   } else if (r.view === "method") {
     renderMethod();
   } else {
-    document.title = r.list === "Portada" ? "Portada · Actualidad verificada" : `${LIST_LABELS[r.list] || r.list} · Portada`;
+    document.title = r.list === "Portada" ? "cerocero · Actualidad verificada" : `${LIST_LABELS[r.list] || r.list} · cerocero`;
     if (r.list === "Portada") renderFront();
     else if (r.list === "Día") renderWholeDay();
     else renderSection(r.list);

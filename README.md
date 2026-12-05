@@ -1,6 +1,6 @@
-# Portada · Actualidad verificada
+# cerocero · Actualidad verificada
 
-Portada finita de noticias en español que distingue hechos confirmados, declaraciones atribuidas y cuestiones abiertas. Cada afirmación enlaza al fragmento literal de su fuente. La especificación completa está en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
+[cerocero.org](https://cerocero.org) es una portada finita de noticias en español que distingue hechos confirmados, declaraciones atribuidas y cuestiones abiertas. Cada afirmación enlaza al fragmento literal de su fuente. La especificación completa está en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
 
 Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter.
 
@@ -96,6 +96,8 @@ npm run check
    npm run deploy
    ```
 
+**Dominio.** El Worker se publica en `cerocero.org` y `www.cerocero.org` (campo `domains` de `cloudflare.config.ts`). La zona está en la misma cuenta de Cloudflare, así que el despliegue crea los registros DNS y los certificados; no hay que tocar nada a mano.
+
 `scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes y crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno). Después despliega el Worker con los secretos. El espacio KV se crea en el primer despliegue y se reutiliza en los siguientes. El script se puede repetir sin riesgo.
 
 **El cron está en pausa por defecto.** La edición automática necesita el plan Workers Paid, porque en Workers Free cada paso de un Workflow solo admite 50 subpeticiones y 10 ms de CPU. Cuando la cuenta esté en Paid, actívalo con:
@@ -113,7 +115,7 @@ CLOUDFLARE_USE_R2=1 npm run deploy
 La primera edición se publica en la siguiente media hora. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<tu-worker>.workers.dev/api/admin/run-edition
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://cerocero.org/api/admin/run-edition
 ```
 
 Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, unas 15 a 40 extracciones y conciliaciones con el modelo rápido, y entre 5 y 16 redacciones con el modelo de calidad.

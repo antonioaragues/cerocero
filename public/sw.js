@@ -4,7 +4,7 @@
  * - Everything same-origin is network-first: readers always get the newest edition when online.
  * - Cross-origin requests (outlet photos, fonts) are left to the browser.
  */
-const CACHE_NAME = "portada-v3";
+const CACHE_NAME = "cerocero-v1";
 const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {

@@ -13,9 +13,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-const D1_NAME = "neutral-news-db";
-const KV_TITLE = "neutral-news-edition-kv";
-const VECTORIZE_NAME = "neutral-news-events";
+const D1_NAME = "cerocero-db";
+const KV_TITLE = "cerocero-edition-kv";
+const VECTORIZE_NAME = "cerocero-events";
 const VECTORIZE_DIMENSIONS = 1024; // @cf/baai/bge-m3
 const SECRETS_FILE = ".prod.vars";
 const REQUIRED_SECRETS = ["OPENROUTER_API_KEY", "ADMIN_TOKEN"];
@@ -200,5 +200,5 @@ console.log(
   dryRun
     ? "\n✓ Dry-run correcto."
     : `\n✓ Desplegado. El cron publicará la primera edición en la próxima media hora.\n` +
-        `  Para no esperar:  curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<tu-worker>/api/admin/run-edition`
+        `  Para no esperar:  curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://cerocero.org/api/admin/run-edition`
 );

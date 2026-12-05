@@ -1,4 +1,4 @@
-# Portada de noticias — Especificaciones
+# cerocero — Especificaciones
 
 Estado: prototipo personal, con intención de evolucionar a producto real.
 

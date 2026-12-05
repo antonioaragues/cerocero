@@ -2,10 +2,14 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
 
 export default defineConfig(({ mode }) => ({
   worker: {
-    name: "neutral-news",
+    name: "cerocero",
     entrypoint: "./src/index.ts",
     compatibilityDate: "2026-11-26",
     compatibilityFlags: ["nodejs_compat"],
+
+    // Custom domains on the cerocero.org zone (Cloudflare creates the DNS records and certificates).
+    // Only applied when deploying to production.
+    domains: mode === "production" ? ["cerocero.org", "www.cerocero.org"] : [],
 
     // Workers Static Assets: Vite serves root index.html + public/, routing /api/* to the Worker first
     assets: {
@@ -50,7 +54,7 @@ export default defineConfig(({ mode }) => ({
     env: {
       ASSETS: bindings.assets(),
       DB: bindings.d1({
-        name: "neutral-news-db",
+        name: "cerocero-db",
         id:
           mode === "production"
             ? process.env.CLOUDFLARE_D1_ID
@@ -59,7 +63,7 @@ export default defineConfig(({ mode }) => ({
       // R2 is optional in production (enable it in the dashboard, then deploy with CLOUDFLARE_USE_R2=1).
       // Without it, original texts are kept in D1 for a week. Local dev always simulates it.
       ...(mode !== "production" || process.env.CLOUDFLARE_USE_R2 === "1"
-        ? { RAW_DOCS: bindings.r2({ name: "neutral-news-docs" }) }
+        ? { RAW_DOCS: bindings.r2({ name: "cerocero-docs" }) }
         : {}),
       // Provisioned on the first deploy; scripts/deploy.mjs passes its ID afterwards so a retried
       // deploy reuses it instead of trying to create it again
@@ -68,12 +72,12 @@ export default defineConfig(({ mode }) => ({
       ),
       EDITION_WORKFLOW: bindings.workflow({
         name: "edition-workflow",
-        worker: "neutral-news",
+        worker: "cerocero",
         exportName: "EditionWorkflow",
       }),
       LIVE_EVENT_WORKFLOW: bindings.workflow({
         name: "live-event-workflow",
-        worker: "neutral-news",
+        worker: "cerocero",
         exportName: "LiveEventWorkflow",
       }),
 
@@ -81,7 +85,7 @@ export default defineConfig(({ mode }) => ({
       ...(mode === "production"
         ? {
             AI: bindings.ai(),
-            VECTOR_INDEX: bindings.vectorize({ name: "neutral-news-events" }),
+            VECTOR_INDEX: bindings.vectorize({ name: "cerocero-events" }),
           }
         : {}),
 

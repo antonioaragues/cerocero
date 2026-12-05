@@ -57,8 +57,8 @@ export async function callOpenRouterJson<T extends z.ZodTypeAny>(
     headers: {
       Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
       "Content-Type": "application/json",
-      "HTTP-Referer": "https://portada.local",
-      "X-Title": "Portada de noticias",
+      "HTTP-Referer": "https://cerocero.org",
+      "X-Title": "cerocero",
     },
     body: JSON.stringify({
       model: primaryModel,
