@@ -1,4 +1,5 @@
 import type { LlmCallRecord, LlmClient } from "../../ports/llm.ts";
+import { createBedrockProvider, type BedrockJsonMode } from "./bedrock.ts";
 import { createOpenAiCompatibleProvider, type JsonMode } from "./openai-compatible.ts";
 import { createOpenRouterProvider } from "./openrouter.ts";
 import { createLlmRouter, parseModelChain, type LlmPrices, type LlmProvider, type LlmRoutes } from "./router.ts";
@@ -12,6 +13,9 @@ import { createLlmRouter, parseModelChain, type LlmPrices, type LlmProvider, typ
  * Each value is an ordered fallback chain of `provider:model`. Providers:
  * - `openrouter`: OPENROUTER_API_KEY (and optional AI_GATEWAY_OPENROUTER_URL)
  * - `openai`: OPENAI_API_KEY (and optional OPENAI_BASE_URL)
+ * - `bedrock`: BEDROCK_REGION (or AWS_REGION) and either a Bedrock API key (AWS_BEARER_TOKEN_BEDROCK)
+ *   or AWS credentials (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN).
+ *   Optional: BEDROCK_JSON_MODE (tool | prompt), BEDROCK_MAX_TOKENS, BEDROCK_ENDPOINT.
  * - any other name, as an OpenAI-compatible endpoint: LLM_PROVIDER_<NAME>_BASE_URL, plus optional
  *   _API_KEY, _API_KEY_HEADER (e.g. `api-key` for Azure) and _JSON_MODE (json_schema | json_object | none).
  *   <NAME> is the provider name in uppercase with «-» as «_» (e.g. `my-vllm` → LLM_PROVIDER_MY_VLLM_…).
@@ -30,6 +34,15 @@ export interface LlmVars {
   AI_GATEWAY_OPENROUTER_URL?: string;
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;
+  BEDROCK_REGION?: string;
+  AWS_REGION?: string;
+  AWS_BEARER_TOKEN_BEDROCK?: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  AWS_SESSION_TOKEN?: string;
+  BEDROCK_JSON_MODE?: string;
+  BEDROCK_MAX_TOKENS?: string;
+  BEDROCK_ENDPOINT?: string;
   /** @deprecated use LLM_EXTRACTION */
   OPENROUTER_EXTRACTION_MODEL?: string;
   /** @deprecated use LLM_EXTRACTION */
@@ -45,7 +58,7 @@ export const DEFAULT_LLM_ROUTES = {
   drafting: "openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-flash-preview",
 } as const;
 
-const BUILT_IN = new Set(["openrouter", "openai"]);
+const BUILT_IN = new Set(["openrouter", "openai", "bedrock"]);
 const JSON_MODES = new Set<JsonMode>(["json_schema", "json_object", "none"]);
 
 function legacyChain(primary?: string, fallback?: string): string | undefined {
@@ -124,6 +137,18 @@ export function createLlmClientFromVars(
         name: "openai",
         baseUrl: vars.OPENAI_BASE_URL || "https://api.openai.com/v1",
         apiKey: vars.OPENAI_API_KEY,
+      }),
+      createBedrockProvider({
+        region: vars.BEDROCK_REGION || vars.AWS_REGION,
+        apiKey: vars.AWS_BEARER_TOKEN_BEDROCK,
+        credentials: {
+          accessKeyId: vars.AWS_ACCESS_KEY_ID,
+          secretAccessKey: vars.AWS_SECRET_ACCESS_KEY,
+          sessionToken: vars.AWS_SESSION_TOKEN || undefined,
+        },
+        endpoint: vars.BEDROCK_ENDPOINT,
+        jsonMode: vars.BEDROCK_JSON_MODE === "prompt" ? ("prompt" as BedrockJsonMode) : undefined,
+        maxTokens: Number(vars.BEDROCK_MAX_TOKENS) > 0 ? Number(vars.BEDROCK_MAX_TOKENS) : undefined,
       }),
       ...customProviders(vars, routes),
     ],
