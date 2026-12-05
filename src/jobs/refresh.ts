@@ -4,7 +4,7 @@ import type { StepRunner } from "../ports/jobs.ts";
 import { getSourcesByTier } from "../sources/catalog.ts";
 import { expireStaleLiveEvents } from "../db/repository.ts";
 import { planClusters } from "../pipeline/cluster.ts";
-import { extractAndPersistClusters } from "../pipeline/extract.ts";
+import { extractAndPersistClusters, mergeExtractionSummaries, type ExtractionSummary } from "../pipeline/extract.ts";
 import { draftEvents } from "../pipeline/draft.ts";
 import { publishCurrentEdition } from "../pipeline/publish.ts";
 import { RETRY } from "./edition.ts";
@@ -34,9 +34,14 @@ export async function runRefreshJob(ctx: AppContext, params: RefreshJobParams, s
     })
   );
 
-  const extracted = await step.do("extract-and-persist", RETRY, async () =>
-    extractAndPersistClusters(ctx, clustered.plannedClusters, { maxDrafts: 6 })
-  );
+  const extractedBatches: ExtractionSummary[] = [];
+  for (let i = 0; i < clustered.plannedClusters.length; i += 3) {
+    const batch = clustered.plannedClusters.slice(i, i + 3);
+    extractedBatches.push(
+      await step.do(`extract-clusters-${i / 3 + 1}`, RETRY, async () => extractAndPersistClusters(ctx, batch, { maxDrafts: 6 }))
+    );
+  }
+  const extracted = mergeExtractionSummaries(extractedBatches, 6);
 
   const drafted = await step.do("draft-changed-events", RETRY, async () =>
     draftEvents(

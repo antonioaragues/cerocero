@@ -49,7 +49,7 @@ npm run dev
 
 Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
 
-Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:google/gemini-2.5-flash, openai:gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
+Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:deepseek/deepseek-v4.1-flash-1017, openai:gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
 
 Proveedores:
 
@@ -171,7 +171,7 @@ Copia de seguridad: basta con el volumen de datos (`cerocero.sqlite` y `blobs/`)
 **Comparar proveedores de LLM** con documentos reales ya ingeridos (la misma extracción que en producción: respuestas válidas, afirmaciones con cita literal comprobada, latencia y coste):
 
 ```bash
-npm run llm:benchmark -- --model openrouter:google/gemini-2.5-flash --model openai:gpt-5-mini --docs 20
+npm run llm:benchmark -- --model openrouter:deepseek/deepseek-v4.1-flash-1017 --model openai:gpt-5-mini --docs 20
 ```
 
 Sin `--yes` solo enseña qué documentos y modelos usaría; con `--yes` hace las llamadas y guarda el informe en `data/benchmarks/`.

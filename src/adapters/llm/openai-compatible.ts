@@ -1,5 +1,5 @@
 import { parseModelJson, schemaInstruction } from "./json.ts";
-import { isUsableApiKey } from "./openrouter.ts";
+import { isUsableApiKey, rejectsParameters } from "./openrouter.ts";
 import type { LlmProvider } from "./router.ts";
 
 /**
@@ -50,37 +50,44 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleOptions)
             jsonMode === "json_schema"
               ? request.systemPrompt
               : request.systemPrompt + schemaInstruction(request.schemaName, request.jsonSchema);
-          const response = await fetch(endpoint, {
-            method: "POST",
-            signal: AbortSignal.timeout(request.timeoutMs ?? (request.task === "drafting" ? 120_000 : 90_000)),
-            headers: {
-              "Content-Type": "application/json",
-              ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
-              ...options.headers,
-            },
-            body: JSON.stringify({
-              model,
-              temperature: request.temperature ?? (request.task === "extraction" ? 0 : 0.2),
-              ...(jsonMode === "json_schema"
-                ? {
-                    response_format: {
-                      type: "json_schema",
-                      json_schema: { name: request.schemaName, strict: true, schema: request.jsonSchema },
-                    },
-                  }
-                : jsonMode === "json_object"
-                  ? { response_format: { type: "json_object" } }
-                  : {}),
-              messages: [
-                { role: "system", content: system },
-                { role: "user", content: request.userPrompt },
-              ],
-            }),
-          });
+          const send = (withTemperature: boolean) =>
+            fetch(endpoint, {
+              method: "POST",
+              signal: AbortSignal.timeout(request.timeoutMs ?? (request.task === "drafting" ? 120_000 : 90_000)),
+              headers: {
+                "Content-Type": "application/json",
+                ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
+                ...options.headers,
+              },
+              body: JSON.stringify({
+                model,
+                ...(withTemperature ? { temperature: request.temperature ?? (request.task === "extraction" ? 0 : 0.2) } : {}),
+                ...(jsonMode === "json_schema"
+                  ? {
+                      response_format: {
+                        type: "json_schema",
+                        json_schema: { name: request.schemaName, strict: true, schema: request.jsonSchema },
+                      },
+                    }
+                  : jsonMode === "json_object"
+                    ? { response_format: { type: "json_object" } }
+                    : {}),
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: request.userPrompt },
+                ],
+              }),
+            });
 
+          let response = await send(true);
           if (!response.ok) {
             const errText = await response.text().catch(() => "");
-            throw new Error(`${options.name} HTTP ${response.status}: ${errText.slice(0, 300)}`);
+            // Reasoning models reject temperature: retry once without it
+            if (rejectsParameters(response.status, errText)) response = await send(false);
+            if (!response.ok) {
+              const retryText = response.bodyUsed ? errText : await response.text().catch(() => "");
+              throw new Error(`${options.name} HTTP ${response.status}: ${retryText.slice(0, 300)}`);
+            }
           }
 
           const payload = (await response.json()) as {

@@ -88,8 +88,17 @@ describe("OpenRouter provider", () => {
   it("asks for usage accounting and returns the reported cost", async () => {
     const calls = stubFetch(completion('{"ok": true}', { prompt_tokens: 10, completion_tokens: 5, cost: 0.00031 } as never));
     const result = await createOpenRouterProvider({ apiKey: KEY }).generateJson(request, ["a/b", "c/d"]);
-    expect(calls[0]?.body).toMatchObject({ model: "a/b", models: ["a/b", "c/d"], usage: { include: true } });
+    expect(calls[0]?.body).toMatchObject({ model: "a/b", usage: { include: true }, provider: { require_parameters: true } });
+    expect(calls[0]?.body).not.toHaveProperty("models");
     expect(result.costUsd).toBe(0.00031);
+  });
+
+  it("tries the models of the chain one at a time, in order", async () => {
+    // A single multi-model request would let OpenRouter silently skip the first model
+    const calls = stubFetch({ status: 503, body: { error: { message: "overloaded" } } }, completion('{"ok": true}'));
+    const result = await createOpenRouterProvider({ apiKey: KEY }).generateJson(request, ["anthropic/claude-sonnet-5.5", "google/gemini-3-flash-preview"]);
+    expect(calls.map((c) => c.body.model)).toEqual(["anthropic/claude-sonnet-5.5", "google/gemini-3-flash-preview"]);
+    expect(result.modelUsed).toBe("eco-del-servidor");
   });
 });
 
@@ -129,5 +138,36 @@ describe("parseModelJson", () => {
     expect(parseModelJson('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(parseModelJson('Claro: {"a":1}. ¿Algo más?')).toEqual({ a: 1 });
     expect(() => parseModelJson("sin json")).toThrow(/no es JSON/);
+  });
+});
+
+describe("models that reject temperature", () => {
+  it("OpenRouter: retries without temperature when no endpoint accepts the parameters", async () => {
+    const calls = stubFetch(
+      { status: 404, body: { error: { message: "No endpoints found that can handle the requested parameters." } } },
+      completion('{"ok": true}', { prompt_tokens: 1, completion_tokens: 1, cost: 0.0001 } as never)
+    );
+    const result = await createOpenRouterProvider({ apiKey: KEY }).generateJson(request, ["openai/gpt-5-mini"]);
+    expect(result.data).toEqual({ ok: true });
+    expect(calls[0]?.body).toHaveProperty("temperature", 0);
+    expect(calls[1]?.body).not.toHaveProperty("temperature");
+    expect(calls[1]?.body).toMatchObject({ provider: { require_parameters: true } });
+  });
+
+  it("OpenAI-compatible: retries without temperature on «unsupported value»", async () => {
+    const calls = stubFetch(
+      { status: 400, body: { error: { message: "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported." } } },
+      completion('{"ok": true}')
+    );
+    const p = createOpenAiCompatibleProvider({ name: "openai", baseUrl: "https://api.openai.com/v1", apiKey: KEY });
+    expect((await p.generateJson(request, ["gpt-5-mini"])).data).toEqual({ ok: true });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.body).not.toHaveProperty("temperature");
+  });
+
+  it("does not retry other errors", async () => {
+    const calls = stubFetch({ status: 401, body: { error: { message: "No auth credentials found" } } });
+    await expect(createOpenRouterProvider({ apiKey: KEY }).generateJson(request, ["x/y"])).rejects.toThrow(/401/);
+    expect(calls).toHaveLength(1);
   });
 });

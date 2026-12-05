@@ -47,6 +47,33 @@ export interface ExtractionSummary {
   eventsNeedingDraft: Array<{ eventId: string; importanceScore: number }>;
 }
 
+/**
+ * Combines the summaries of several extraction steps (one per batch of clusters): counts add up,
+ * and the events to draft keep their highest score and the overall `maxDrafts` limit.
+ */
+export function mergeExtractionSummaries(summaries: ExtractionSummary[], maxDrafts: number): ExtractionSummary {
+  const toDraft = new Map<string, number>();
+  for (const s of summaries) {
+    for (const e of s.eventsNeedingDraft) toDraft.set(e.eventId, Math.max(e.importanceScore, toDraft.get(e.eventId) ?? -Infinity));
+  }
+  const sum = (key: "clustersProcessed" | "docsExtracted" | "extractionErrors" | "verifiedClaimsCount" | "discardedClaimsCount" | "claimsMerged" | "claimsNewlyConfirmed") =>
+    summaries.reduce((n, s) => n + s[key], 0);
+  return {
+    clustersProcessed: sum("clustersProcessed"),
+    docsExtracted: sum("docsExtracted"),
+    extractionErrors: sum("extractionErrors"),
+    verifiedClaimsCount: sum("verifiedClaimsCount"),
+    discardedClaimsCount: sum("discardedClaimsCount"),
+    liveModeActivated: [...new Set(summaries.flatMap((s) => s.liveModeActivated))],
+    claimsMerged: sum("claimsMerged"),
+    claimsNewlyConfirmed: sum("claimsNewlyConfirmed"),
+    eventsNeedingDraft: [...toDraft.entries()]
+      .map(([eventId, importanceScore]) => ({ eventId, importanceScore }))
+      .sort((a, b) => b.importanceScore - a.importanceScore)
+      .slice(0, maxDrafts),
+  };
+}
+
 interface DocExtraction {
   verifiedClaims: VerifiedExtractedClaim[];
   discardedInDoc: number;

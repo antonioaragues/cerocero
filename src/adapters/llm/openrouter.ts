@@ -9,31 +9,32 @@ export interface OpenRouterOptions {
   endpoint?: string;
 }
 
+/** OpenRouter (and OpenAI-style APIs) when an endpoint does not accept a parameter we sent. */
+export function rejectsParameters(status: number, body: string): boolean {
+  return (
+    (status === 404 && /requested parameters/i.test(body)) ||
+    (status === 400 && /temperature/i.test(body) && /(unsupported|not support|does not support|only the default)/i.test(body))
+  );
+}
+
 export function isUsableApiKey(key: string | undefined): key is string {
   return Boolean(key && key.trim().length > 10 && !key.includes("replace-me"));
 }
 
 /**
- * OpenRouter provider: strict JSON Schema output (`require_parameters: true`), OpenRouter's
- * native fallback across the models of the group and the real cost of each call (usage
- * accounting). The response is validated with Zod.
+ * OpenRouter provider: strict JSON Schema output (`require_parameters: true`) and the real cost of
+ * each call (usage accounting). The models of the group are tried one at a time, in order: in a
+ * single multi-model request OpenRouter silently skips a model that rejects a parameter (e.g.
+ * temperature on reasoning models) and answers with the next one. OpenRouter still balances each
+ * model across its providers. The response is validated with Zod.
  */
 export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvider {
-  return {
-    name: "openrouter",
-
-    isConfigured() {
-      return isUsableApiKey(options.apiKey);
-    },
-
-    async generateJson(request, models) {
-      if (!isUsableApiKey(options.apiKey)) {
-        throw new Error("OPENROUTER_API_KEY no está configurada");
-      }
-      const [primaryModel] = models;
-      if (!primaryModel) throw new Error("OpenRouter: no hay modelos configurados");
-
-      const response = await fetch(options.endpoint || DEFAULT_OPENROUTER_URL, {
+  async function callModel(
+    request: Parameters<LlmProvider["generateJson"]>[0],
+    model: string
+  ): Promise<{ payload: OpenRouterPayload }> {
+    const send = (withTemperature: boolean) =>
+      fetch(options.endpoint || DEFAULT_OPENROUTER_URL, {
         method: "POST",
         // A hung connection must fail fast so the step can retry instead of timing out
         signal: AbortSignal.timeout(request.timeoutMs ?? (request.task === "drafting" ? 120_000 : 90_000)),
@@ -44,9 +45,9 @@ export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvide
           "X-Title": "cerocero",
         },
         body: JSON.stringify({
-          model: primaryModel,
-          models,
-          temperature: request.temperature ?? (request.task === "extraction" ? 0 : 0.2),
+          model,
+          ...(withTemperature ? { temperature: request.temperature ?? (request.task === "extraction" ? 0 : 0.2) } : {}),
+          // Only endpoints that support every parameter (above all, strict JSON Schema output)
           provider: {
             require_parameters: true,
           },
@@ -67,31 +68,61 @@ export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvide
         }),
       });
 
+    let response = await send(true);
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      // Reasoning models (GPT-5, recent Claude…) do not accept temperature; with
+      // require_parameters OpenRouter then finds no endpoint. Retry once without it.
+      if (rejectsParameters(response.status, errText)) {
+        response = await send(false);
+      }
       if (!response.ok) {
-        const errText = await response.text().catch(() => "");
-        throw new Error(`OpenRouter HTTP ${response.status}: ${errText.slice(0, 300)}`);
+        const retryText = response.bodyUsed ? errText : await response.text().catch(() => "");
+        throw new Error(`OpenRouter HTTP ${response.status} (${model}): ${retryText.slice(0, 300)}`);
       }
+    }
+    return { payload: (await response.json()) as OpenRouterPayload };
+  }
 
-      const payload = (await response.json()) as {
-        model?: string;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-        choices?: Array<{ message?: { content?: string } }>;
-      };
+  return {
+    name: "openrouter",
 
-      const rawContent = payload.choices?.[0]?.message?.content;
-      if (!rawContent) {
-        throw new Error("OpenRouter devolvió una respuesta sin contenido");
+    isConfigured() {
+      return isUsableApiKey(options.apiKey);
+    },
+
+    async generateJson(request, models) {
+      if (!isUsableApiKey(options.apiKey)) {
+        throw new Error("OPENROUTER_API_KEY no está configurada");
       }
+      if (models.length === 0) throw new Error("OpenRouter: no hay modelos configurados");
 
-      return {
-        data: request.zodSchema.parse(parseModelJson(rawContent)),
-        provider: "openrouter",
-        modelUsed: payload.model ?? primaryModel,
-        usage: payload.usage
-          ? { promptTokens: payload.usage.prompt_tokens, completionTokens: payload.usage.completion_tokens }
-          : undefined,
-        costUsd: typeof payload.usage?.cost === "number" ? payload.usage.cost : undefined,
-      };
+      let lastError: unknown;
+      for (const model of models) {
+        try {
+          const { payload } = await callModel(request, model);
+          const rawContent = payload.choices?.[0]?.message?.content;
+          if (!rawContent) throw new Error(`OpenRouter devolvió una respuesta sin contenido (${model})`);
+          return {
+            data: request.zodSchema.parse(parseModelJson(rawContent)),
+            provider: "openrouter",
+            modelUsed: payload.model ?? model,
+            usage: payload.usage
+              ? { promptTokens: payload.usage.prompt_tokens, completionTokens: payload.usage.completion_tokens }
+              : undefined,
+            costUsd: typeof payload.usage?.cost === "number" ? payload.usage.cost : undefined,
+          };
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     },
   };
+}
+
+interface OpenRouterPayload {
+  model?: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  choices?: Array<{ message?: { content?: string } }>;
 }

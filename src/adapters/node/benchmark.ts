@@ -1,7 +1,7 @@
 /**
  * Compares LLM providers on real documents already ingested by this Node instance.
  *
- *   npm run llm:benchmark -- --model openrouter:google/gemini-2.5-flash --model openai:gpt-5-mini --docs 20
+ *   npm run llm:benchmark -- --model openrouter:deepseek/deepseek-v4.1-flash-1017 --model openai:gpt-5-mini --docs 20
  *   npm run llm:benchmark -- … --yes        # actually calls the models (spends credits)
  *
  * Without --yes it only lists the documents and models (no calls). Credentials and prices come

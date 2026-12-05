@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { LlmCallRecord, LlmClient, LlmJsonRequest, LlmJsonResult, LlmTask, LlmUsage } from "../../ports/llm.ts";
 
-/** A model reached through a provider, e.g. `openrouter:google/gemini-2.5-flash`. */
+/** A model reached through a provider, e.g. `openrouter:deepseek/deepseek-v4.1-flash-1017`. */
 export interface ModelRef {
   provider: string;
   model: string;
@@ -33,7 +33,7 @@ export interface LlmRouterOptions {
 const PROVIDER_PREFIX = /^([a-z][a-z0-9-]*):(.+)$/;
 
 /**
- * Parses a comma-separated chain: `openrouter:google/gemini-2.5-flash, bedrock:anthropic.claude…`.
+ * Parses a comma-separated chain: `openrouter:deepseek/deepseek-v4.1-flash-1017, bedrock:anthropic.claude…`.
  * Entries without a provider prefix use `defaultProvider` (OpenRouter-style ids keep working).
  */
 export function parseModelChain(spec: string | undefined, defaultProvider = "openrouter"): ModelRef[] {

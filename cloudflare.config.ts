@@ -91,7 +91,7 @@ export default defineConfig(({ mode }) => ({
 
       ENVIRONMENT: bindings.text(mode ?? "development"),
       // LLM routes per task: ordered fallback chain of «provider:model» (see src/adapters/llm/config.ts)
-      LLM_EXTRACTION: bindings.text("openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini"),
+      LLM_EXTRACTION: bindings.text("openrouter:deepseek/deepseek-v4.1-flash-1017, openrouter:openai/gpt-5-mini"),
       LLM_DRAFTING: bindings.text("openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-flash-preview"),
       // Provider credentials
       OPENROUTER_API_KEY: bindings.secret(),

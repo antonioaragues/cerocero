@@ -5,7 +5,7 @@ import { SOURCE_CATALOG } from "../sources/catalog.ts";
 import { retireStaleDocuments, seedSourceCatalog, selectEventsToDraft } from "../db/repository.ts";
 import { ingestSources, mergeIngestSummaries, type IngestSummary } from "../pipeline/ingest.ts";
 import { planClusters } from "../pipeline/cluster.ts";
-import { extractAndPersistClusters } from "../pipeline/extract.ts";
+import { extractAndPersistClusters, mergeExtractionSummaries, type ExtractionSummary } from "../pipeline/extract.ts";
 import { draftEvents } from "../pipeline/draft.ts";
 import { publishCurrentEdition } from "../pipeline/publish.ts";
 
@@ -17,6 +17,12 @@ const MAX_DRAFTS_PER_EDITION = 24;
 
 /** Feeds ingested per step: keeps each one well under per-invocation limits as the catalog grows. */
 const INGEST_CHUNK_SIZE = 10;
+
+/**
+ * Clusters extracted per step (about 4 documents each, plus their reconciliation). Small steps stay
+ * far below the step timeout even with slower models, and a retry only repeats its own batch.
+ */
+export const EXTRACT_CLUSTERS_PER_STEP = 4;
 
 /**
  * Standard edition (§7, every 30 min), as named steps:
@@ -51,9 +57,16 @@ export async function runEditionJob(ctx: AppContext, params: EditionJobParams, s
     planClusters(ctx, { docLimit: 140, maxPerSource: 5, maxClusters: 26, docsPerCluster: 4 })
   );
 
-  const extracted = await step.do("extract-and-persist-clusters", RETRY, async () =>
-    extractAndPersistClusters(ctx, clustered.plannedClusters, { maxDrafts: MAX_DRAFTS_PER_EDITION })
-  );
+  const extractedBatches: ExtractionSummary[] = [];
+  for (let i = 0; i < clustered.plannedClusters.length; i += EXTRACT_CLUSTERS_PER_STEP) {
+    const batch = clustered.plannedClusters.slice(i, i + EXTRACT_CLUSTERS_PER_STEP);
+    extractedBatches.push(
+      await step.do(`extract-clusters-${i / EXTRACT_CLUSTERS_PER_STEP + 1}`, RETRY, async () =>
+        extractAndPersistClusters(ctx, batch, { maxDrafts: MAX_DRAFTS_PER_EDITION })
+      )
+    );
+  }
+  const extracted = mergeExtractionSummaries(extractedBatches, MAX_DRAFTS_PER_EDITION);
 
   const drafted = await step.do("draft-changed-events", RETRY, async () => {
     const ids = await selectEventsToDraft(

@@ -7,7 +7,7 @@ import { createLlmRouter, parseModelChain, type LlmPrices, type LlmProvider, typ
 /**
  * LLM configuration from plain variables (Worker bindings, process.env…), runtime-agnostic.
  *
- *   LLM_EXTRACTION = "openrouter:google/gemini-2.5-flash, openai:gpt-5-mini"
+ *   LLM_EXTRACTION = "openrouter:deepseek/deepseek-v4.1-flash-1017, openai:gpt-5-mini"
  *   LLM_DRAFTING   = "openrouter:anthropic/claude-sonnet-5.5, groq:llama-3.3-70b-versatile"
  *
  * Each value is an ordered fallback chain of `provider:model`. Providers:
@@ -54,7 +54,7 @@ export interface LlmVars {
 }
 
 export const DEFAULT_LLM_ROUTES = {
-  extraction: "openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini",
+  extraction: "openrouter:deepseek/deepseek-v4.1-flash-1017, openrouter:openai/gpt-5-mini",
   drafting: "openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-flash-preview",
 } as const;
 
