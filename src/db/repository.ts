@@ -3,7 +3,6 @@ import type {
   ClaimState,
   EditionSnapshot,
   EditionStoryView,
-  Env,
   EventSignals,
   EvidenceInput,
   EvidenceLevel,
@@ -24,12 +23,15 @@ import {
   computeImportanceScore,
   shouldActivateLiveMode,
 } from "../verification/scoring.ts";
+import type { AppContext } from "../ports/context.ts";
+import type { Database, Statement } from "../ports/database.ts";
 
 /**
- * D1 + R2 + KV editorial persistence.
+ * Editorial persistence: relational database (D1 or SQLite), optional blob store (R2 or any
+ * S3-compatible) for original texts and the edition archive, key-value store for the read path.
  */
 
-export async function seedSourceCatalog(db: D1Database): Promise<void> {
+export async function seedSourceCatalog(db: Database): Promise<void> {
   // Upsert so catalog fixes (feed URLs, tiers, levels) reach existing databases on the next run
   const stmt = db.prepare(
     `INSERT INTO sources
@@ -72,7 +74,7 @@ export async function seedSourceCatalog(db: D1Database): Promise<void> {
 }
 
 export async function getSourceFetchHeaders(
-  db: D1Database,
+  db: Database,
   sourceId: string
 ): Promise<{ etag: string | null; lastModified: string | null }> {
   const row = await db
@@ -87,7 +89,7 @@ export async function getSourceFetchHeaders(
 }
 
 export async function updateSourceFetchState(
-  db: D1Database,
+  db: Database,
   sourceId: string,
   etag: string | null,
   lastModified: string | null,
@@ -124,7 +126,7 @@ export interface SourceHealthRow {
   last_error: string | null;
 }
 
-export async function getSourceHealth(db: D1Database): Promise<SourceHealthRow[]> {
+export async function getSourceHealth(db: Database): Promise<SourceHealthRow[]> {
   const res = await db
     .prepare(
       `SELECT id, name, tier, last_fetched_at, last_success_at, last_error
@@ -135,11 +137,11 @@ export async function getSourceHealth(db: D1Database): Promise<SourceHealthRow[]
 }
 
 export async function storeIngestedDocument(
-  env: Env,
+  ctx: Pick<AppContext, "db" | "blobs">,
   source: SourceConfig,
   item: ParsedFeedItem
 ): Promise<{ id: string; inserted: boolean; r2Key: string }> {
-  const existing = await env.DB.prepare("SELECT id, r2_key FROM documents WHERE url = ?")
+  const existing = await ctx.db.prepare("SELECT id, r2_key FROM documents WHERE url = ?")
     .bind(item.url)
     .first<{ id: string; r2_key: string | null }>();
 
@@ -153,13 +155,14 @@ export async function storeIngestedDocument(
 
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
-  // The original text is the reference for verbatim checks (§1.3): R2 when available, else D1
-  const r2Key = env.RAW_DOCS ? `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt` : null;
-  const rawText = env.RAW_DOCS ? null : item.content.slice(0, MAX_RAW_TEXT_CHARS);
+  // The original text is the reference for verbatim checks (§1.3): blob store when available,
+  // else the database. The column keeps its historical name (r2_key) for any blob store.
+  const r2Key = ctx.blobs ? `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt` : null;
+  const rawText = ctx.blobs ? null : item.content.slice(0, MAX_RAW_TEXT_CHARS);
 
-  if (env.RAW_DOCS && r2Key) {
-    await env.RAW_DOCS.put(r2Key, item.content, {
-      customMetadata: {
+  if (ctx.blobs && r2Key) {
+    await ctx.blobs.put(r2Key, item.content, {
+      metadata: {
         sourceId: source.id,
         url: item.url,
         language: source.language,
@@ -168,7 +171,7 @@ export async function storeIngestedDocument(
     });
   }
 
-  await env.DB.prepare(
+  await ctx.db.prepare(
     `INSERT INTO documents
       (id, source_id, url, title, summary, language, published_at, fetched_at, r2_key, detected_origin, image_url, image_caption, processed, raw_text)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
@@ -199,23 +202,23 @@ export const MAX_RAW_TEXT_CHARS = 20_000;
 /** Days an original text is kept in D1; verified quotes live on in `evidence`. */
 export const RAW_TEXT_RETENTION_DAYS = 7;
 
-/** Original text of a document for verbatim verification, from R2 or D1. */
+/** Original text of a document for verbatim verification, from the blob store or the database. */
 export async function getDocumentRawText(
-  env: Env,
+  ctx: Pick<AppContext, "db" | "blobs">,
   doc: { id: string; r2_key: string | null; title: string; summary: string | null }
 ): Promise<string> {
-  if (doc.r2_key && env.RAW_DOCS) {
-    const obj = await env.RAW_DOCS.get(doc.r2_key);
-    if (obj) return obj.text();
+  if (doc.r2_key && ctx.blobs) {
+    const text = await ctx.blobs.get(doc.r2_key);
+    if (text !== null) return text;
   }
-  const row = await env.DB.prepare("SELECT raw_text FROM documents WHERE id = ?")
+  const row = await ctx.db.prepare("SELECT raw_text FROM documents WHERE id = ?")
     .bind(doc.id)
     .first<{ raw_text: string | null }>();
   return row?.raw_text || `${doc.title}. ${doc.summary ?? ""}`;
 }
 
 /** Frees D1 space: original texts older than the retention window are dropped. */
-export async function pruneOldRawText(db: D1Database): Promise<number> {
+export async function pruneOldRawText(db: Database): Promise<number> {
   const cutoff = new Date(Date.now() - RAW_TEXT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const res = await db
     .prepare("UPDATE documents SET raw_text = NULL WHERE raw_text IS NOT NULL AND fetched_at < ?")
@@ -250,7 +253,7 @@ export function documentFreshnessCutoffIso(nowMs: number = Date.now()): string {
 }
 
 export async function getUnprocessedDocuments(
-  db: D1Database,
+  db: Database,
   limit = 72,
   maxPerSource = 5,
   options: { sourceIds?: string[]; fetchedSinceIso?: string } = {}
@@ -295,7 +298,7 @@ export async function getUnprocessedDocuments(
 }
 
 /** Retires unprocessed documents that went stale before any edition picked them up. */
-export async function retireStaleDocuments(db: D1Database): Promise<number> {
+export async function retireStaleDocuments(db: Database): Promise<number> {
   const res = await db
     .prepare("UPDATE documents SET processed = 1 WHERE processed = 0 AND published_at < ?")
     .bind(documentFreshnessCutoffIso())
@@ -303,7 +306,7 @@ export async function retireStaleDocuments(db: D1Database): Promise<number> {
   return res.meta.changes ?? 0;
 }
 
-export async function markDocumentsProcessed(db: D1Database, ids: string[]): Promise<void> {
+export async function markDocumentsProcessed(db: Database, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   await db.batch(ids.map((id) => db.prepare("UPDATE documents SET processed = 1 WHERE id = ?").bind(id)));
 }
@@ -313,7 +316,7 @@ export async function markDocumentsProcessed(db: D1Database, ids: string[]): Pro
  * that never got drafted (e.g. a previous drafting call failed), most important first.
  */
 export async function selectEventsToDraft(
-  db: D1Database,
+  db: Database,
   dirtyEventIds: string[],
   maxTotal: number,
   perSection = 2
@@ -349,23 +352,24 @@ export async function selectEventsToDraft(
   return selected;
 }
 
-export async function resetLocalEditorialState(env: Env): Promise<void> {
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM timeline_events"),
-    env.DB.prepare("DELETE FROM claim_history"),
-    env.DB.prepare("DELETE FROM evidence"),
-    env.DB.prepare("DELETE FROM claims"),
-    env.DB.prepare("DELETE FROM event_relations"),
-    env.DB.prepare("DELETE FROM events"),
-    env.DB.prepare("DELETE FROM editions"),
-    env.DB.prepare("UPDATE documents SET processed = 0"),
-    env.DB.prepare("UPDATE sources SET etag = NULL, last_modified = NULL"),
+export async function resetLocalEditorialState(ctx: Pick<AppContext, "db" | "kv">): Promise<void> {
+  const db = ctx.db;
+  await db.batch([
+    db.prepare("DELETE FROM timeline_events"),
+    db.prepare("DELETE FROM claim_history"),
+    db.prepare("DELETE FROM evidence"),
+    db.prepare("DELETE FROM claims"),
+    db.prepare("DELETE FROM event_relations"),
+    db.prepare("DELETE FROM events"),
+    db.prepare("DELETE FROM editions"),
+    db.prepare("UPDATE documents SET processed = 0"),
+    db.prepare("UPDATE sources SET etag = NULL, last_modified = NULL"),
   ]);
-  await env.EDITION_KV.delete("edition:latest");
+  await ctx.kv.delete("edition:latest");
 }
 
 export async function getRecentActiveEvents(
-  db: D1Database,
+  db: Database,
   days = 3
 ): Promise<Array<{ id: string; headline: string; summary: string; section: SectionSlug }>> {
   const cutoffIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -384,7 +388,7 @@ export async function getRecentActiveEvents(
 }
 
 export async function getActiveEventsByIds(
-  db: D1Database,
+  db: Database,
   ids: string[]
 ): Promise<Array<{ id: string; headline: string; summary: string; section: SectionSlug }>> {
   if (ids.length === 0) return [];
@@ -492,7 +496,7 @@ export function parseEventSignals(json: string | null): EventSignals | null {
  * detects substantial updates (§3.4), and recalculates importance & live-mode triggers (§3.5, §7).
  */
 export async function persistExtractedDocumentIntoEvent(
-  db: D1Database,
+  db: Database,
   input: PersistDocumentInput
 ): Promise<PersistDocumentOutcome> {
   const nowIso = new Date().toISOString();
@@ -893,7 +897,7 @@ export interface ReconcilableClaim {
 }
 
 /** Claims of an event with the independent origins backing each one (for §3.1 corroboration). */
-export async function getEventClaimsWithOrigins(db: D1Database, eventId: string): Promise<ReconcilableClaim[]> {
+export async function getEventClaimsWithOrigins(db: Database, eventId: string): Promise<ReconcilableClaim[]> {
   const res = await db
     .prepare(
       `SELECT c.id, c.text, c.kind, c.speaker, GROUP_CONCAT(DISTINCT e.origin_key) AS origins
@@ -919,11 +923,11 @@ export async function getEventClaimsWithOrigins(db: D1Database, eventId: string)
  * engine can count independent origins together. Returns how many claims were absorbed.
  */
 export async function mergeEquivalentClaims(
-  db: D1Database,
+  db: Database,
   eventId: string,
   groups: string[][]
 ): Promise<number> {
-  const statements: D1PreparedStatement[] = [];
+  const statements: Statement[] = [];
   let absorbed = 0;
   for (const group of groups) {
     const [canonical, ...others] = group;
@@ -952,7 +956,7 @@ export interface ReevaluationOutcome {
  * Re-runs the deterministic rules engine (§3.1-3.2) over every claim of an event after its evidence
  * changed (e.g. equivalent claims merged), updating states, counters, importance and the timeline.
  */
-export async function reevaluateEventClaims(db: D1Database, eventId: string): Promise<ReevaluationOutcome> {
+export async function reevaluateEventClaims(db: Database, eventId: string): Promise<ReevaluationOutcome> {
   const nowIso = new Date().toISOString();
 
   const [claimsRes, evidenceRes, eventRow] = await Promise.all([
@@ -1022,7 +1026,7 @@ export async function reevaluateEventClaims(db: D1Database, eventId: string): Pr
   const previous: ClaimSnapshot[] = [];
   const next: ClaimSnapshot[] = [];
   const stateChanges: ReevaluationOutcome["stateChanges"] = [];
-  const statements: D1PreparedStatement[] = [];
+  const statements: Statement[] = [];
   let confirmedCount = 0;
   let openCount = 0;
   let disputedCount = 0;
@@ -1144,7 +1148,7 @@ export interface EventDraftContext {
  * Loads ONLY evaluated claims (never raw source articles) for isolated Step 7 drafting (§3.2).
  */
 export async function getEventDraftContext(
-  db: D1Database,
+  db: Database,
   eventId: string
 ): Promise<EventDraftContext | null> {
   const ev = await db
@@ -1196,7 +1200,7 @@ export async function getEventDraftContext(
 }
 
 export async function applyDraftedEventCopy(
-  db: D1Database,
+  db: Database,
   eventId: string,
   draft: {
     headline: string;
@@ -1248,7 +1252,7 @@ export async function applyDraftedEventCopy(
 }
 
 export async function getActiveLiveEvents(
-  db: D1Database
+  db: Database
 ): Promise<Array<{ id: string; headline: string; live_mode_until: string | null }>> {
   const nowIso = new Date().toISOString();
   const result = await db
@@ -1263,7 +1267,7 @@ export async function getActiveLiveEvents(
   return result.results ?? [];
 }
 
-export async function expireStaleLiveEvents(db: D1Database): Promise<number> {
+export async function expireStaleLiveEvents(db: Database): Promise<number> {
   const nowIso = new Date().toISOString();
   const res = await db
     .prepare(
@@ -1335,7 +1339,7 @@ export function toLightStory(story: EditionStoryView): EditionStoryView {
 }
 
 export async function publishEditionSnapshot(
-  env: Env,
+  ctx: Pick<AppContext, "db" | "kv" | "blobs">,
   snapshot: EditionSnapshot
 ): Promise<void> {
   const { edition, stories } = splitEditionForPublication(snapshot);
@@ -1343,22 +1347,22 @@ export async function publishEditionSnapshot(
   const r2Key = `editions/${snapshot.editionId}.json`;
 
   await Promise.all([
-    // Edition history is an archive: kept in R2 when available (the live edition is in KV)
-    env.RAW_DOCS
-      ? env.RAW_DOCS.put(r2Key, json, { httpMetadata: { contentType: "application/json; charset=utf-8" } })
+    // Edition history is an archive: kept in the blob store when available (the live edition is in KV)
+    ctx.blobs
+      ? ctx.blobs.put(r2Key, json, { contentType: "application/json; charset=utf-8" })
       : Promise.resolve(),
-    env.EDITION_KV.put("edition:latest", json),
+    ctx.kv.put("edition:latest", json),
     ...stories.map((story) =>
-      env.EDITION_KV.put(`story:${story.id}`, JSON.stringify(story), { expirationTtl: STORY_TTL_SECONDS })
+      ctx.kv.put(`story:${story.id}`, JSON.stringify(story), { ttlSeconds: STORY_TTL_SECONDS })
     ),
-    env.DB.prepare(
+    ctx.db.prepare(
       `INSERT OR REPLACE INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary)
        VALUES (?, ?, ?, ?, ?, ?)`
     )
       .bind(
         snapshot.editionId,
         snapshot.publishedAtIso,
-        env.RAW_DOCS ? r2Key : "",
+        ctx.blobs ? r2Key : "",
         snapshot.featured.length + snapshot.compact.length,
         snapshot.totalSources,
         snapshot.sinceLastVisit.longGapSummary
@@ -1367,21 +1371,22 @@ export async function publishEditionSnapshot(
   ]);
 }
 
-export async function getLatestEditionSnapshot(env: Env): Promise<EditionSnapshot | null> {
-  const cached = await env.EDITION_KV.get("edition:latest", "json");
-  if (cached) {
-    return cached as EditionSnapshot;
-  }
-  return null;
+async function getJson<T>(kv: AppContext["kv"], key: string): Promise<T | null> {
+  const raw = await kv.get(key);
+  return raw ? (JSON.parse(raw) as T) : null;
+}
+
+export async function getLatestEditionSnapshot(ctx: Pick<AppContext, "kv">): Promise<EditionSnapshot | null> {
+  return getJson<EditionSnapshot>(ctx.kv, "edition:latest");
 }
 
 export async function getStoryFromLatestEdition(
-  env: Env,
+  ctx: Pick<AppContext, "kv">,
   storyId: string
 ): Promise<EditionStoryView | null> {
-  const edition = await getLatestEditionSnapshot(env);
+  const edition = await getLatestEditionSnapshot(ctx);
   // Full story file first (the edition only carries light versions)
-  const full = (await env.EDITION_KV.get(`story:${storyId}`, "json")) as EditionStoryView | null;
+  const full = await getJson<EditionStoryView>(ctx.kv, `story:${storyId}`);
   if (full) return full;
   // Editions published before story files existed (and the local demo) carry full stories
   return edition?.featured.find((s) => s.id === storyId) ?? edition?.storiesById?.[storyId] ?? null;

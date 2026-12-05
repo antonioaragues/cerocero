@@ -1,4 +1,5 @@
-import { SECTION_SLUGS, type Env, type SectionSlug } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
+import { SECTION_SLUGS, type SectionSlug } from "../types.ts";
 import { isNonNewsNoise, isOutOfScopeUrl } from "../sources/rss.ts";
 import { outletOf } from "../sources/catalog.ts";
 import {
@@ -8,7 +9,6 @@ import {
   markDocumentsProcessed,
   type UnprocessedDocumentRow,
 } from "../db/repository.ts";
-import { callOpenRouterJson, isOpenRouterConfigured } from "../llm/openrouter.ts";
 import {
   BATCH_CLUSTER_JSON_SCHEMA,
   BATCH_CLUSTERING_SYSTEM_PROMPT,
@@ -180,7 +180,7 @@ export function rankClusters(
  * into concrete events, matching them against active events (and, in production, against the
  * semantically closest events found in Vectorize).
  */
-export async function planClusters(env: Env, options: ClusterOptions = {}): Promise<ClusterPlan> {
+export async function planClusters(ctx: AppContext, options: ClusterOptions = {}): Promise<ClusterPlan> {
   const empty: ClusterPlan = {
     plannedClusters: [],
     discardedCount: 0,
@@ -188,12 +188,12 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
     documentsConsidered: 0,
   };
 
-  if (!isOpenRouterConfigured(env)) {
-    return { ...empty, skippedReason: "OPENROUTER_API_KEY not configured" };
+  if (!ctx.llm.isConfigured()) {
+    return { ...empty, skippedReason: "llm_not_configured" };
   }
 
   const rawDocs = await getUnprocessedDocuments(
-    env.DB,
+    ctx.db,
     options.docLimit ?? 75,
     options.maxPerSource ?? 5,
     { sourceIds: options.sourceIds, fetchedSinceIso: options.fetchedSinceIso }
@@ -207,19 +207,19 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
     if (isNonNewsNoise(doc.title, doc.summary ?? "") || isOutOfScopeUrl(doc.url)) noiseIds.push(doc.id);
     else cleanDocs.push(doc);
   }
-  await markDocumentsProcessed(env.DB, noiseIds);
+  await markDocumentsProcessed(ctx.db, noiseIds);
   if (cleanDocs.length === 0) {
     return { ...empty, discardedCount: noiseIds.length, documentsConsidered: rawDocs.length };
   }
 
-  const recentEvents = await getRecentActiveEvents(env.DB, 3);
+  const recentEvents = await getRecentActiveEvents(ctx.db, 3);
   const semanticIds = await findCandidateEventsForTexts(
-    env,
+    ctx,
     cleanDocs.map((d) => `${d.title}. ${(d.summary ?? "").slice(0, 300)}`)
   );
   const shownIds = new Set(recentEvents.slice(0, 35).map((e) => e.id));
   const extraEvents = await getActiveEventsByIds(
-    env.DB,
+    ctx.db,
     semanticIds.filter((id) => !shownIds.has(id)).slice(0, 20)
   );
   const activeEvents = [...recentEvents.slice(0, 35), ...extraEvents];
@@ -239,8 +239,7 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
     )
     .join("\n");
 
-  const batchRes = await callOpenRouterJson({
-    env,
+  const batchRes = await ctx.llm.generateJson({
     task: "extraction",
     systemPrompt: BATCH_CLUSTERING_SYSTEM_PROMPT,
     userPrompt: `Acontecimientos activos (últimos 3 días):\n${activeBlock}\n\nDocumentos nuevos (${cleanDocs.length}):\n${docsBlock}`,
@@ -252,7 +251,7 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
   const discardedDocIds = batchRes.data.discardedIndices
     .map((idx) => cleanDocs[idx]?.id)
     .filter((id): id is string => Boolean(id));
-  await markDocumentsProcessed(env.DB, discardedDocIds);
+  await markDocumentsProcessed(ctx.db, discardedDocIds);
 
   const seenDocIdx = new Set<number>();
   const clusters = batchRes.data.clusters
@@ -290,7 +289,7 @@ export async function planClusters(env: Env, options: ClusterOptions = {}): Prom
     options.maxClusters ?? 16,
     options.docsPerCluster ?? 4
   );
-  await markDocumentsProcessed(env.DB, retiredDocIds);
+  await markDocumentsProcessed(ctx.db, retiredDocIds);
 
   return {
     plannedClusters: selected,

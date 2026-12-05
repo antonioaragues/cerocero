@@ -10,6 +10,7 @@ import type {
   SectionLabel,
   SectionSlug,
 } from "../types.ts";
+import type { Database } from "../ports/database.ts";
 import { SOURCE_CATALOG } from "../sources/catalog.ts";
 import { parseEventSignals } from "../db/repository.ts";
 import { rankEditionEvents, type RankableEvent, type RankedEvent } from "./ranking.ts";
@@ -64,7 +65,7 @@ function isLiveNow(row: EventRow, nowMs: number): boolean {
 }
 
 async function buildStoryView(
-  db: D1Database,
+  db: Database,
   ev: EventRow,
   nowIso: string,
   live: boolean
@@ -257,7 +258,7 @@ async function buildStoryView(
 }
 
 export async function buildEditionSnapshotFromD1(
-  db: D1Database,
+  db: Database,
   options: { longGapSummary?: string; nowMs?: number } = {}
 ): Promise<EditionSnapshot | null> {
   const nowMs = options.nowMs ?? Date.now();

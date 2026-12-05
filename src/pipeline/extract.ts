@@ -1,11 +1,11 @@
-import type { Env, EventSignals, SectionSlug } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
+import type { EventSignals, SectionSlug } from "../types.ts";
 import {
   getDocumentRawText,
   markDocumentsProcessed,
   persistExtractedDocumentIntoEvent,
   type VerifiedExtractedClaim,
 } from "../db/repository.ts";
-import { callOpenRouterJson, isOpenRouterConfigured } from "../llm/openrouter.ts";
 import {
   EXTRACTED_CLAIMS_JSON_SCHEMA,
   EXTRACTION_SYSTEM_PROMPT,
@@ -58,7 +58,7 @@ interface DocExtraction {
  * verbatim verification (§1.3), then persistence + deterministic rules engine for every claim.
  */
 export async function extractAndPersistClusters(
-  env: Env,
+  ctx: AppContext,
   clusters: PlannedCluster[],
   options: { concurrency?: number; maxDrafts?: number } = {}
 ): Promise<ExtractionSummary> {
@@ -74,7 +74,7 @@ export async function extractAndPersistClusters(
     eventsNeedingDraft: [],
   };
 
-  if (!isOpenRouterConfigured(env) || clusters.length === 0) return summary;
+  if (!ctx.llm.isConfigured() || clusters.length === 0) return summary;
 
   const jobs = clusters.flatMap((cluster) => cluster.docsToExtract.map((doc) => ({ cluster, doc })));
   const results = new Map<string, DocExtraction>();
@@ -84,10 +84,9 @@ export async function extractAndPersistClusters(
     await Promise.all(
       jobs.slice(i, i + concurrency).map(async ({ cluster, doc }) => {
         try {
-          const rawText = await getDocumentRawText(env, doc);
+          const rawText = await getDocumentRawText(ctx, doc);
 
-          const res = await callOpenRouterJson({
-            env,
+          const res = await ctx.llm.generateJson({
             task: "extraction",
             systemPrompt: EXTRACTION_SYSTEM_PROMPT,
             userPrompt: `Acontecimiento agrupado: ${cluster.topicTitleEs}\nFuente: ${doc.source_name} (tipo ${
@@ -164,7 +163,7 @@ export async function extractAndPersistClusters(
           ? "relacionado"
           : "nuevo";
 
-      const persisted = await persistExtractedDocumentIntoEvent(env.DB, {
+      const persisted = await persistExtractedDocumentIntoEvent(ctx.db, {
         doc,
         section: cluster.section as SectionSlug,
         topicHint: cluster.topicTitleEs,
@@ -185,7 +184,7 @@ export async function extractAndPersistClusters(
     }
 
     // Mark ALL documents of the cluster as processed so none is re-extracted endlessly
-    await markDocumentsProcessed(env.DB, cluster.allDocIds);
+    await markDocumentsProcessed(ctx.db, cluster.allDocIds);
     summary.clustersProcessed += 1;
   }
 
@@ -195,7 +194,7 @@ export async function extractAndPersistClusters(
     await Promise.all(
       touched.slice(i, i + 4).map(async (eventId) => {
         try {
-          const result = await reconcileEventClaims(env, eventId);
+          const result = await reconcileEventClaims(ctx, eventId);
           summary.claimsMerged += result.merged;
           if (result.outcome) {
             summary.claimsNewlyConfirmed += result.outcome.stateChanges.filter((c) => c.to === "confirmada").length;

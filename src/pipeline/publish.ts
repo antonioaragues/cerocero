@@ -1,4 +1,5 @@
-import type { EditionSnapshot, Env } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
+import type { EditionSnapshot } from "../types.ts";
 import { getLatestEditionSnapshot, publishEditionSnapshot } from "../db/repository.ts";
 import { buildEditionSnapshotFromD1 } from "../edition/snapshot.ts";
 import { DEMO_EDITION_SNAPSHOT } from "../demo-edition.ts";
@@ -13,22 +14,22 @@ export interface PublicationSummary {
 }
 
 /**
- * Pipeline stage 8 (§7): publishes the precomputed snapshot to KV (read path) and R2 (history).
+ * Pipeline stage 8 (§7): publishes the precomputed snapshot to the key-value store (read path) and the blob store (history).
  * `refreshLongGap` asks the LLM for a new >48 h catch-up paragraph; otherwise the previous one
  * is reused so frequent live publications stay free of extra LLM calls.
  */
 export async function publishCurrentEdition(
-  env: Env,
+  ctx: AppContext,
   options: { refreshLongGap: boolean; startedAtIso?: string }
 ): Promise<PublicationSummary> {
-  const previous = await getLatestEditionSnapshot(env);
+  const previous = await getLatestEditionSnapshot(ctx);
   const previousLongGap =
     previous && !previous.isDemoData ? previous.sinceLastVisit.longGapSummary : undefined;
 
-  let snapshot = await buildEditionSnapshotFromD1(env.DB, { longGapSummary: previousLongGap });
+  let snapshot = await buildEditionSnapshotFromD1(ctx.db, { longGapSummary: previousLongGap });
 
   if (snapshot && (options.refreshLongGap || !previousLongGap)) {
-    const fresh = await draftLongGapSummary(env, snapshot.featured);
+    const fresh = await draftLongGapSummary(ctx, snapshot.featured);
     if (fresh) {
       snapshot = {
         ...snapshot,
@@ -38,7 +39,7 @@ export async function publishCurrentEdition(
   }
 
   if (snapshot) {
-    await publishEditionSnapshot(env, snapshot);
+    await publishEditionSnapshot(ctx, snapshot);
     return {
       mode: "live",
       editionId: snapshot.editionId,
@@ -50,14 +51,14 @@ export async function publishCurrentEdition(
 
   // Demo content is fabricated: only seed it into an empty KV during local development.
   // In production keep the previous real edition (or none) rather than publish fake news.
-  if (!previous && env.ENVIRONMENT === "development") {
+  if (!previous && ctx.config.environment === "development") {
     const startedAt = options.startedAtIso ?? new Date().toISOString();
     const fallback: EditionSnapshot = {
       ...DEMO_EDITION_SNAPSHOT,
       editionId: `demo-${startedAt.slice(0, 16).replace(/[:T]/g, "-")}`,
       publishedAtIso: startedAt,
     };
-    await publishEditionSnapshot(env, fallback);
+    await publishEditionSnapshot(ctx, fallback);
     return {
       mode: "fallback_demo",
       editionId: fallback.editionId,

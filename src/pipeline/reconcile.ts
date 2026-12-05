@@ -1,4 +1,4 @@
-import type { Env } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
 import {
   getEventClaimsWithOrigins,
   mergeEquivalentClaims,
@@ -6,7 +6,6 @@ import {
   type ReconcilableClaim,
   type ReevaluationOutcome,
 } from "../db/repository.ts";
-import { callOpenRouterJson, isOpenRouterConfigured } from "../llm/openrouter.ts";
 import {
   CLAIM_RECONCILIATION_JSON_SCHEMA,
   CLAIM_RECONCILIATION_PROMPT,
@@ -54,11 +53,11 @@ export interface ReconciliationResult {
  * §3.1 corroboration across outlets: the model only says which claims are the same; the rules
  * engine then recomputes every state from the merged evidence.
  */
-export async function reconcileEventClaims(env: Env, eventId: string): Promise<ReconciliationResult> {
+export async function reconcileEventClaims(ctx: AppContext, eventId: string): Promise<ReconciliationResult> {
   const none: ReconciliationResult = { eventId, merged: 0, outcome: null };
-  if (!isOpenRouterConfigured(env)) return none;
+  if (!ctx.llm.isConfigured()) return none;
 
-  const claims = (await getEventClaimsWithOrigins(env.DB, eventId)).slice(0, MAX_CLAIMS_PER_RECONCILIATION);
+  const claims = (await getEventClaimsWithOrigins(ctx.db, eventId)).slice(0, MAX_CLAIMS_PER_RECONCILIATION);
   const distinctOrigins = new Set(claims.flatMap((c) => c.origins));
   if (claims.length < 2 || distinctOrigins.size < 2) return none;
 
@@ -71,8 +70,7 @@ export async function reconcileEventClaims(env: Env, eventId: string): Promise<R
     )
     .join("\n");
 
-  const res = await callOpenRouterJson({
-    env,
+  const res = await ctx.llm.generateJson({
     task: "extraction",
     systemPrompt: CLAIM_RECONCILIATION_PROMPT,
     userPrompt: `Afirmaciones del acontecimiento:\n${list}`,
@@ -84,7 +82,7 @@ export async function reconcileEventClaims(env: Env, eventId: string): Promise<R
   const groups = sanitizeClaimGroups(res.data.groups, claims);
   if (groups.length === 0) return none;
 
-  const merged = await mergeEquivalentClaims(env.DB, eventId, groups);
-  const outcome = await reevaluateEventClaims(env.DB, eventId);
+  const merged = await mergeEquivalentClaims(ctx.db, eventId, groups);
+  const outcome = await reevaluateEventClaims(ctx.db, eventId);
   return { eventId, merged, outcome };
 }

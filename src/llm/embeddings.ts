@@ -1,61 +1,37 @@
-import type { Env } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
 
 /**
- * Multilingual embeddings via Cloudflare Workers AI (@cf/baai/bge-m3).
- * Used for §3.3 semantic clustering across ES/EN/FR/DE sources in Vectorize.
+ * §3.3 semantic clustering across ES/EN/FR/DE sources. The embeddings model and the vector index
+ * come from the context (Workers AI + Vectorize on Cloudflare); without them clustering relies on
+ * recency only.
  */
-export const EMBEDDING_MODEL = "@cf/baai/bge-m3";
+type SemanticDeps = Pick<AppContext, "embeddings" | "vectors">;
 
-export async function generateEmbedding(env: Env, text: string): Promise<number[] | null> {
-  if (!env.AI) {
-    return null;
-  }
-
-  const clipped = text.trim().slice(0, 2000);
-  if (!clipped) return null;
-
-  const result = (await env.AI.run(EMBEDDING_MODEL as keyof AiModels, {
-    text: [clipped],
-  } as never)) as { data?: number[][] };
-
-  const vector = result?.data?.[0];
-  return Array.isArray(vector) ? vector : null;
-}
-
-/** Batch embeddings (bge-m3 accepts up to 100 texts per call). Returns null when AI is unavailable. */
-export async function generateEmbeddings(env: Env, texts: string[]): Promise<number[][] | null> {
-  if (!env.AI || texts.length === 0) return null;
-  const vectors: number[][] = [];
-  for (let i = 0; i < texts.length; i += 50) {
-    const chunk = texts.slice(i, i + 50).map((t) => t.trim().slice(0, 2000) || "-");
-    const result = (await env.AI.run(EMBEDDING_MODEL as keyof AiModels, {
-      text: chunk,
-    } as never)) as { data?: number[][] };
-    if (!Array.isArray(result?.data) || result.data.length !== chunk.length) return null;
-    vectors.push(...result.data);
-  }
-  return vectors;
+/** Batch embeddings; null when no embeddings provider is available. */
+export async function generateEmbeddings(ctx: Pick<AppContext, "embeddings">, texts: string[]): Promise<number[][] | null> {
+  if (!ctx.embeddings || texts.length === 0) return null;
+  return ctx.embeddings.embed(texts);
 }
 
 /** Minimum cosine similarity for an active event to be offered to the clustering LLM. */
 export const CANDIDATE_SIMILARITY_THRESHOLD = 0.6;
 
 /**
- * §3.3: for each new document, the semantically closest active events of the last 3 days.
+ * For each new document, the semantically closest active events of the last 3 days.
  * Never throws: semantic retrieval only widens the candidate list and must not block an edition.
  */
 export async function findCandidateEventsForTexts(
-  env: Env,
+  ctx: SemanticDeps,
   texts: string[],
   topKPerText = 3
 ): Promise<string[]> {
-  if (!env.AI || !env.VECTOR_INDEX || texts.length === 0) return [];
+  if (!ctx.embeddings || !ctx.vectors || texts.length === 0) return [];
   try {
-    const vectors = await generateEmbeddings(env, texts);
+    const vectors = await generateEmbeddings(ctx, texts);
     if (!vectors) return [];
     const ids = new Set<string>();
     for (const vector of vectors) {
-      const matches = await findSimilarActiveEvents(env, vector, topKPerText);
+      const matches = await findSimilarActiveEvents(ctx, vector, topKPerText);
       for (const m of matches) {
         if (m.score >= CANDIDATE_SIMILARITY_THRESHOLD) ids.add(m.eventId);
       }
@@ -73,42 +49,33 @@ export async function findCandidateEventsForTexts(
 }
 
 export async function findSimilarActiveEvents(
-  env: Env,
+  ctx: Pick<AppContext, "vectors">,
   vector: number[],
   topK = 5
 ): Promise<Array<{ eventId: string; score: number }>> {
-  if (!env.VECTOR_INDEX) {
-    return [];
-  }
+  if (!ctx.vectors) return [];
 
-  const matches = await env.VECTOR_INDEX.query(vector, {
-    topK,
-    returnMetadata: "all",
-  });
-
+  const matches = await ctx.vectors.query(vector, { topK });
   const threeDaysAgoMs = Date.now() - 3 * 24 * 60 * 60 * 1000;
 
-  return matches.matches
+  return matches
     .filter((m) => {
       const updatedMs = Number(m.metadata?.updatedAtMs ?? 0);
       return updatedMs === 0 || updatedMs >= threeDaysAgoMs;
     })
-    .map((m) => ({
-      eventId: m.id,
-      score: m.score,
-    }));
+    .map((m) => ({ eventId: m.id, score: m.score }));
 }
 
 export async function upsertEventEmbedding(
-  env: Env,
+  ctx: Pick<AppContext, "vectors">,
   eventId: string,
   vector: number[],
   section: string,
   updatedAtIso: string
 ): Promise<void> {
-  if (!env.VECTOR_INDEX) return;
+  if (!ctx.vectors) return;
 
-  await env.VECTOR_INDEX.upsert([
+  await ctx.vectors.upsert([
     {
       id: eventId,
       values: vector,

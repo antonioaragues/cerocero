@@ -1,9 +1,8 @@
 # Copy to .dev.vars for local development (never commit .dev.vars)
 OPENROUTER_API_KEY=sk-or-v1-replace-me
-OPENROUTER_EXTRACTION_MODEL=google/gemini-2.5-flash
-OPENROUTER_EXTRACTION_FALLBACK=openai/gpt-5-mini
-OPENROUTER_DRAFTING_MODEL=anthropic/claude-sonnet-5.5
-OPENROUTER_DRAFTING_FALLBACK=google/gemini-3-flash-preview
+# LLM routes per task: ordered fallback chain of «provider:model». Optional (defaults below).
+LLM_EXTRACTION=openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini
+LLM_DRAFTING=openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-flash-preview
 # Optional: route OpenRouter calls through Cloudflare AI Gateway
 # AI_GATEWAY_OPENROUTER_URL=https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY_ID>/openrouter/v1/chat/completions
 # Optional: protect /api/admin/* endpoints in production

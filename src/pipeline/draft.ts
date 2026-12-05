@@ -1,6 +1,6 @@
-import type { EditionStoryView, Env } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
+import type { EditionStoryView } from "../types.ts";
 import { applyDraftedEventCopy, getEventDraftContext } from "../db/repository.ts";
-import { callOpenRouterJson, isOpenRouterConfigured } from "../llm/openrouter.ts";
 import {
   DRAFT_STORY_JSON_SCHEMA,
   DRAFTING_SYSTEM_PROMPT,
@@ -22,22 +22,22 @@ export interface DraftSummary {
  * their state, never the source articles, so the headline rule (§3.2) is enforceable.
  */
 export async function draftEvents(
-  env: Env,
+  ctx: AppContext,
   eventIds: string[],
   options: { concurrency?: number } = {}
 ): Promise<DraftSummary> {
   const summary: DraftSummary = { draftedCount: 0, draftErrors: 0, draftedEventIds: [] };
-  if (!isOpenRouterConfigured(env) || eventIds.length === 0) return summary;
+  if (!ctx.llm.isConfigured() || eventIds.length === 0) return summary;
 
   const concurrency = options.concurrency ?? 4;
   for (let i = 0; i < eventIds.length; i += concurrency) {
     await Promise.all(
       eventIds.slice(i, i + concurrency).map(async (eventId) => {
-        const ctx = await getEventDraftContext(env.DB, eventId);
-        if (!ctx || ctx.claims.length === 0) return;
+        const draftCtx = await getEventDraftContext(ctx.db, eventId);
+        if (!draftCtx || draftCtx.claims.length === 0) return;
 
         try {
-          const claimsBlock = ctx.claims
+          const claimsBlock = draftCtx.claims
             .map(
               (c, idx) =>
                 `${idx + 1}. [${c.state.toUpperCase()} | ${c.kind}${
@@ -46,25 +46,24 @@ export async function draftEvents(
             )
             .join("\n");
 
-          const res = await callOpenRouterJson({
-            env,
+          const res = await ctx.llm.generateJson({
             task: "drafting",
             systemPrompt: DRAFTING_SYSTEM_PROMPT,
-            userPrompt: `Sección: ${ctx.section}\nTema de trabajo: ${ctx.currentHeadline}\n\nAfirmaciones evaluadas:\n${claimsBlock}\n\nRedacta titular, resumen (entradilla), 2 a 4 párrafos de cuerpo narrativo, una línea "whyHere" (por qué está en portada) y una frase "updateSentence" con la novedad más reciente.`,
+            userPrompt: `Sección: ${draftCtx.section}\nTema de trabajo: ${draftCtx.currentHeadline}\n\nAfirmaciones evaluadas:\n${claimsBlock}\n\nRedacta titular, resumen (entradilla), 2 a 4 párrafos de cuerpo narrativo, una línea "whyHere" (por qué está en portada) y una frase "updateSentence" con la novedad más reciente.`,
             schemaName: "draft_story",
             jsonSchema: DRAFT_STORY_JSON_SCHEMA,
             zodSchema: DraftStorySchema,
           });
 
-          await applyDraftedEventCopy(env.DB, eventId, res.data);
+          await applyDraftedEventCopy(ctx.db, eventId, res.data);
           summary.draftedCount += 1;
           summary.draftedEventIds.push(eventId);
 
           // Keep the semantic index aligned with the final copy (production only, best effort)
           try {
-            const vectors = await generateEmbeddings(env, [`${res.data.headline}. ${res.data.summary}`]);
+            const vectors = await generateEmbeddings(ctx, [`${res.data.headline}. ${res.data.summary}`]);
             if (vectors?.[0]) {
-              await upsertEventEmbedding(env, eventId, vectors[0], ctx.section, new Date().toISOString());
+              await upsertEventEmbedding(ctx, eventId, vectors[0], draftCtx.section, new Date().toISOString());
             }
           } catch (embedErr) {
             console.error(
@@ -97,13 +96,12 @@ export async function draftEvents(
  * stories that actually lead the edition.
  */
 export async function draftLongGapSummary(
-  env: Env,
+  ctx: AppContext,
   stories: EditionStoryView[]
 ): Promise<string | undefined> {
-  if (!isOpenRouterConfigured(env) || stories.length === 0) return undefined;
+  if (!ctx.llm.isConfigured() || stories.length === 0) return undefined;
   try {
-    const res = await callOpenRouterJson({
-      env,
+    const res = await ctx.llm.generateJson({
       task: "drafting",
       systemPrompt: LONG_GAP_SUMMARY_PROMPT,
       userPrompt: `Historias principales de la edición, por orden de importancia:\n${stories

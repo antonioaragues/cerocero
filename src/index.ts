@@ -1,4 +1,11 @@
-import type { EditionSnapshot, Env } from "./types.ts";
+/**
+ * Cloudflare Worker entry point: HTTP API + PWA assets, cron dispatcher and Workflows.
+ * Cloudflare resources stay here and in src/adapters/cloudflare; the core receives an AppContext.
+ */
+import type { EditionSnapshot } from "./types.ts";
+import type { AppContext } from "./ports/context.ts";
+import type { Env } from "./adapters/cloudflare/env.ts";
+import { createCloudflareContext } from "./adapters/cloudflare/context.ts";
 import { SOURCE_CATALOG, getSourcesByTier } from "./sources/catalog.ts";
 import {
   expireStaleLiveEvents,
@@ -14,11 +21,10 @@ import {
 import { ingestSources } from "./pipeline/ingest.ts";
 import { publishCurrentEdition } from "./pipeline/publish.ts";
 import { DEMO_EDITION_SNAPSHOT } from "./demo-edition.ts";
-import { isOpenRouterConfigured } from "./llm/openrouter.ts";
 import { planScheduledAction, workflowInstanceId } from "./schedule.ts";
 
-export { EditionWorkflow } from "./workflows/edition.ts";
-export { LiveEventWorkflow } from "./workflows/live-event.ts";
+export { EditionWorkflow } from "./adapters/cloudflare/edition-workflow.ts";
+export { LiveEventWorkflow } from "./adapters/cloudflare/live-event-workflow.ts";
 
 function jsonResponse(
   body: unknown,
@@ -40,8 +46,8 @@ function jsonResponse(
 /**
  * Demo content is fabricated and must never be presented as real news outside local development.
  */
-function isDemoFallbackAllowed(env: Env): boolean {
-  return env.ENVIRONMENT === "development";
+function isDemoFallbackAllowed(ctx: AppContext): boolean {
+  return ctx.config.environment === "development";
 }
 
 async function constantTimeEqual(a: string, b: string): Promise<boolean> {
@@ -52,36 +58,37 @@ async function constantTimeEqual(a: string, b: string): Promise<boolean> {
   return crypto.subtle.timingSafeEqual(aBuf, bBuf);
 }
 
-async function isAuthorizedAdmin(request: Request, env: Env): Promise<boolean> {
-  if (!env.ADMIN_TOKEN) {
-    return env.ENVIRONMENT === "development";
+async function isAuthorizedAdmin(request: Request, ctx: AppContext): Promise<boolean> {
+  const adminToken = ctx.config.adminToken;
+  if (!adminToken) {
+    return ctx.config.environment === "development";
   }
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return false;
-  return constantTimeEqual(token, env.ADMIN_TOKEN);
+  return constantTimeEqual(token, adminToken);
 }
 
-async function getCurrentEdition(env: Env): Promise<EditionSnapshot | null> {
-  return (await getLatestEditionSnapshot(env)) ?? (isDemoFallbackAllowed(env) ? DEMO_EDITION_SNAPSHOT : null);
+async function getCurrentEdition(ctx: AppContext): Promise<EditionSnapshot | null> {
+  return (await getLatestEditionSnapshot(ctx)) ?? (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT : null);
 }
 
 /**
  * Zero-LLM radar tick (§7 «Radar rápido»): conditional polling of the fast sources so their new
- * documents are already in D1 when a refresh, live update or edition needs them.
+ * documents are already stored when a refresh, live update or edition needs them.
  */
-async function runFastRadarTick(env: Env): Promise<{
+async function runFastRadarTick(ctx: AppContext): Promise<{
   radarSourcesChecked: number;
   newDocuments: number;
   failedFeeds: number;
   staleDocumentsRetired: number;
   liveEventsExpired: number;
 }> {
-  await seedSourceCatalog(env.DB);
-  const liveEventsExpired = await expireStaleLiveEvents(env.DB);
-  const staleDocumentsRetired = await retireStaleDocuments(env.DB);
-  await pruneOldRawText(env.DB);
-  const radar = await ingestSources(env, getSourcesByTier("radar"), { itemsPerFeed: 8 });
+  await seedSourceCatalog(ctx.db);
+  const liveEventsExpired = await expireStaleLiveEvents(ctx.db);
+  const staleDocumentsRetired = await retireStaleDocuments(ctx.db);
+  await pruneOldRawText(ctx.db);
+  const radar = await ingestSources(ctx, getSourcesByTier("radar"), { itemsPerFeed: 8 });
   return {
     radarSourcesChecked: radar.sourcesChecked,
     newDocuments: radar.newDocumentsCount,
@@ -128,8 +135,9 @@ async function getWorkflowStatus(env: Env, instanceId: string) {
  * One cron tick: zero-LLM radar, then at most one workflow according to the 3-speed plan (§7).
  */
 async function runCronTick(env: Env, scheduledAt: Date, cron = "manual") {
-  const radar = await runFastRadarTick(env);
-  const liveEvents = await getActiveLiveEvents(env.DB);
+  const ctx = createCloudflareContext(env);
+  const radar = await runFastRadarTick(ctx);
+  const liveEvents = await getActiveLiveEvents(ctx.db);
   const action = planScheduledAction(scheduledAt, liveEvents.length > 0);
   const startedAt = scheduledAt.toISOString();
 
@@ -163,12 +171,13 @@ async function runCronTick(env: Env, scheduledAt: Date, cron = "manual") {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const ctx = createCloudflareContext(env);
 
     // Health & platform status endpoint (operations)
     if (url.pathname === "/api/health" && request.method === "GET") {
       const [edition, sources] = await Promise.all([
-        getLatestEditionSnapshot(env),
-        getSourceHealth(env.DB).catch(() => []),
+        getLatestEditionSnapshot(ctx),
+        getSourceHealth(ctx.db).catch(() => []),
       ]);
       const editionAgeMinutes = edition
         ? Math.round((Date.now() - Date.parse(edition.publishedAtIso)) / 60000)
@@ -176,10 +185,11 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          environment: env.ENVIRONMENT ?? "development",
-          openRouterConfigured: isOpenRouterConfigured(env),
-          workersAiBound: Boolean(env.AI),
-          vectorizeBound: Boolean(env.VECTOR_INDEX),
+          environment: ctx.config.environment,
+          llmConfigured: ctx.llm.isConfigured(),
+          embeddingsAvailable: Boolean(ctx.embeddings),
+          vectorIndexAvailable: Boolean(ctx.vectors),
+          blobStoreAvailable: Boolean(ctx.blobs),
           edition: edition
             ? {
                 id: edition.editionId,
@@ -203,7 +213,7 @@ export default {
 
     // Read-only precomputed edition endpoint (zero LLM calls per reader)
     if (url.pathname === "/api/edition" && request.method === "GET") {
-      const edition = await getCurrentEdition(env);
+      const edition = await getCurrentEdition(ctx);
       if (!edition) {
         return jsonResponse(
           { error: "edition_unavailable", message: "Todavía no hay ninguna edición publicada" },
@@ -225,8 +235,8 @@ export default {
     if (url.pathname.startsWith("/api/stories/") && request.method === "GET") {
       const storyId = decodeURIComponent(url.pathname.slice("/api/stories/".length));
       const story =
-        (await getStoryFromLatestEdition(env, storyId)) ??
-        (isDemoFallbackAllowed(env)
+        (await getStoryFromLatestEdition(ctx, storyId)) ??
+        (isDemoFallbackAllowed(ctx)
           ? DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId)
           : undefined) ??
         null;
@@ -259,7 +269,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/admin/")) {
-      if (!(await isAuthorizedAdmin(request, env))) {
+      if (!(await isAuthorizedAdmin(request, ctx))) {
         return jsonResponse({ error: "No autorizado" }, 401, "no-store");
       }
 
@@ -277,7 +287,7 @@ export default {
 
       // Trigger an on-demand focused refresh over fresh radar documents
       if (url.pathname === "/api/admin/run-refresh" && request.method === "POST") {
-        const live = await getActiveLiveEvents(env.DB);
+        const live = await getActiveLiveEvents(ctx.db);
         const instance = await env.LIVE_EVENT_WORKFLOW.create({
           params: {
             eventIds: live.map((e) => e.id),
@@ -304,10 +314,10 @@ export default {
 
       // Reset local editorial state and re-run cleanly (development only)
       if (url.pathname === "/api/admin/reset" && request.method === "POST") {
-        if (env.ENVIRONMENT !== "development") {
+        if (ctx.config.environment !== "development") {
           return jsonResponse({ error: "Solo disponible en desarrollo" }, 403, "no-store");
         }
-        await resetLocalEditorialState(env);
+        await resetLocalEditorialState(ctx);
         return jsonResponse(
           { ok: true, message: "Estado editorial reiniciado (documentos listos para reprocesar)" },
           200,
@@ -315,9 +325,9 @@ export default {
         );
       }
 
-      // Rebuild and publish the edition from D1 without any LLM call (e.g. after a manual correction)
+      // Rebuild and publish the edition from the database without any LLM call (e.g. after a manual correction)
       if (url.pathname === "/api/admin/republish" && request.method === "POST") {
-        const publication = await publishCurrentEdition(env, { refreshLongGap: false });
+        const publication = await publishCurrentEdition(ctx, { refreshLongGap: false });
         return jsonResponse({ ok: true, ...publication }, 200, "no-store");
       }
 
@@ -333,7 +343,7 @@ export default {
 
       // Trigger a fast radar tick
       if (url.pathname === "/api/admin/run-radar" && request.method === "POST") {
-        const result = await runFastRadarTick(env);
+        const result = await runFastRadarTick(ctx);
         return jsonResponse({ ok: true, ...result }, 200, "no-store");
       }
 

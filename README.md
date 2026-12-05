@@ -48,6 +48,8 @@ npm run dev
 
 Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
 
+Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
+
 Para forzar una edición sin esperar al cron:
 
 ```bash
@@ -123,14 +125,16 @@ Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de Open
 ## Estructura
 
 ```
-src/index.ts            Worker: API de lectura, admin y cron
+src/index.ts            Worker de Cloudflare: API de lectura, admin y cron
 src/schedule.ts         Qué hace cada pasada del cron
-src/workflows/          EditionWorkflow (completa) y LiveEventWorkflow (focalizada)
+src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM
+src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows
+src/adapters/llm/       Router de modelos por tarea y proveedores (OpenRouter)
 src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
 src/edition/            Ranking de portada y construcción de la instantánea
 src/verification/       Reglas deterministas: estados, importancia, cita literal
 src/sources/            Catálogo de fuentes y parser RSS/Atom
-src/llm/                OpenRouter, prompts y embeddings
+src/llm/                Prompts y búsqueda semántica
 public/                 PWA: app.js, estilos, service worker, iconos
 migrations/             Esquema D1
 ```

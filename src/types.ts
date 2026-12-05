@@ -254,22 +254,3 @@ export interface EditionSnapshot {
   storiesById?: Record<string, EditionStoryView>;
 }
 
-export interface Env {
-  ASSETS: Fetcher;
-  DB: D1Database;
-  /** Optional: without R2 the original texts are kept in D1 (documents.raw_text) for a week */
-  RAW_DOCS?: R2Bucket;
-  EDITION_KV: KVNamespace;
-  VECTOR_INDEX?: VectorizeIndex;
-  AI?: Ai;
-  EDITION_WORKFLOW: Workflow<EditionWorkflowParams>;
-  LIVE_EVENT_WORKFLOW: Workflow<LiveEventWorkflowParams>;
-  OPENROUTER_API_KEY?: string;
-  OPENROUTER_EXTRACTION_MODEL?: string;
-  OPENROUTER_EXTRACTION_FALLBACK?: string;
-  OPENROUTER_DRAFTING_MODEL?: string;
-  OPENROUTER_DRAFTING_FALLBACK?: string;
-  AI_GATEWAY_OPENROUTER_URL?: string;
-  ADMIN_TOKEN?: string;
-  ENVIRONMENT?: string;
-}

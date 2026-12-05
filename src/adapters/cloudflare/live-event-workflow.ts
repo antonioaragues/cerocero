@@ -1,12 +1,14 @@
 import { WorkflowEntrypoint, WorkflowStep } from "cloudflare:workers";
 import type { WorkflowEvent } from "cloudflare:workers";
-import type { Env, LiveEventWorkflowParams } from "../types.ts";
-import { getSourcesByTier } from "../sources/catalog.ts";
-import { expireStaleLiveEvents } from "../db/repository.ts";
-import { planClusters } from "../pipeline/cluster.ts";
-import { extractAndPersistClusters } from "../pipeline/extract.ts";
-import { draftEvents } from "../pipeline/draft.ts";
-import { publishCurrentEdition } from "../pipeline/publish.ts";
+import type { LiveEventWorkflowParams } from "../../types.ts";
+import type { Env } from "./env.ts";
+import { createCloudflareContext } from "./context.ts";
+import { getSourcesByTier } from "../../sources/catalog.ts";
+import { expireStaleLiveEvents } from "../../db/repository.ts";
+import { planClusters } from "../../pipeline/cluster.ts";
+import { extractAndPersistClusters } from "../../pipeline/extract.ts";
+import { draftEvents } from "../../pipeline/draft.ts";
+import { publishCurrentEdition } from "../../pipeline/publish.ts";
 
 const RETRY = {
   retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
@@ -26,10 +28,11 @@ const LOOKBACK_MINUTES = 20;
  */
 export class LiveEventWorkflow extends WorkflowEntrypoint<Env, LiveEventWorkflowParams> {
   async run(event: WorkflowEvent<LiveEventWorkflowParams>, step: WorkflowStep) {
+    const ctx = createCloudflareContext(this.env);
     const { reason, startedAt, eventIds } = event.payload;
 
     const clustered = await step.do("cluster-fresh-radar-documents", RETRY, async () =>
-      planClusters(this.env, {
+      planClusters(ctx, {
         sourceIds: getSourcesByTier("radar").map((s) => s.id),
         fetchedSinceIso: new Date(Date.now() - LOOKBACK_MINUTES * 60 * 1000).toISOString(),
         docLimit: 30,
@@ -40,25 +43,25 @@ export class LiveEventWorkflow extends WorkflowEntrypoint<Env, LiveEventWorkflow
     );
 
     const extracted = await step.do("extract-and-persist", RETRY, async () =>
-      extractAndPersistClusters(this.env, clustered.plannedClusters, { maxDrafts: 6 })
+      extractAndPersistClusters(ctx, clustered.plannedClusters, { maxDrafts: 6 })
     );
 
     const drafted = await step.do("draft-changed-events", RETRY, async () =>
       draftEvents(
-        this.env,
+        ctx,
         extracted.eventsNeedingDraft.map((e) => e.eventId)
       )
     );
 
     const cooldown = await step.do("evaluate-live-cooldown", async () => ({
-      expired: await expireStaleLiveEvents(this.env.DB),
+      expired: await expireStaleLiveEvents(ctx.db),
     }));
 
     // Republish only when something actually changed for the reader
     const changed = drafted.draftedCount > 0 || cooldown.expired > 0;
     const publication = changed
       ? await step.do("publish-edition-snapshot", RETRY, async () =>
-          publishCurrentEdition(this.env, { refreshLongGap: false, startedAtIso: startedAt })
+          publishCurrentEdition(ctx, { refreshLongGap: false, startedAtIso: startedAt })
         )
       : { mode: "unchanged" as const, editionId: null };
 

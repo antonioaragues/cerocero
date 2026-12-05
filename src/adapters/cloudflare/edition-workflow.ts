@@ -1,13 +1,15 @@
 import { WorkflowEntrypoint, WorkflowStep } from "cloudflare:workers";
 import type { WorkflowEvent } from "cloudflare:workers";
-import type { EditionWorkflowParams, Env } from "../types.ts";
-import { SOURCE_CATALOG } from "../sources/catalog.ts";
-import { retireStaleDocuments, seedSourceCatalog, selectEventsToDraft } from "../db/repository.ts";
-import { ingestSources, mergeIngestSummaries, type IngestSummary } from "../pipeline/ingest.ts";
-import { planClusters } from "../pipeline/cluster.ts";
-import { extractAndPersistClusters } from "../pipeline/extract.ts";
-import { draftEvents } from "../pipeline/draft.ts";
-import { publishCurrentEdition } from "../pipeline/publish.ts";
+import type { EditionWorkflowParams } from "../../types.ts";
+import type { Env } from "./env.ts";
+import { createCloudflareContext } from "./context.ts";
+import { SOURCE_CATALOG } from "../../sources/catalog.ts";
+import { retireStaleDocuments, seedSourceCatalog, selectEventsToDraft } from "../../db/repository.ts";
+import { ingestSources, mergeIngestSummaries, type IngestSummary } from "../../pipeline/ingest.ts";
+import { planClusters } from "../../pipeline/cluster.ts";
+import { extractAndPersistClusters } from "../../pipeline/extract.ts";
+import { draftEvents } from "../../pipeline/draft.ts";
+import { publishCurrentEdition } from "../../pipeline/publish.ts";
 
 const RETRY = {
   retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
@@ -31,11 +33,12 @@ const INGEST_CHUNK_SIZE = 10;
  */
 export class EditionWorkflow extends WorkflowEntrypoint<Env, EditionWorkflowParams> {
   async run(event: WorkflowEvent<EditionWorkflowParams>, step: WorkflowStep) {
+    const ctx = createCloudflareContext(this.env);
     const startedAt = event.payload.startedAt || new Date().toISOString();
 
     const prepared = await step.do("seed-sources", async () => {
-      await seedSourceCatalog(this.env.DB);
-      const retired = await retireStaleDocuments(this.env.DB);
+      await seedSourceCatalog(ctx.db);
+      const retired = await retireStaleDocuments(ctx.db);
       return { totalSources: SOURCE_CATALOG.length, staleDocumentsRetired: retired };
     });
 
@@ -46,31 +49,31 @@ export class EditionWorkflow extends WorkflowEntrypoint<Env, EditionWorkflowPara
       const chunk = SOURCE_CATALOG.slice(i, i + INGEST_CHUNK_SIZE);
       ingestedChunks.push(
         await step.do(`ingest-feeds-${i / INGEST_CHUNK_SIZE + 1}`, RETRY, async () =>
-          ingestSources(this.env, chunk, { itemsPerFeed: 8 })
+          ingestSources(ctx, chunk, { itemsPerFeed: 8 })
         )
       );
     }
     const ingested = mergeIngestSummaries(ingestedChunks);
 
     const clustered = await step.do("batch-cluster-documents", RETRY, async () =>
-      planClusters(this.env, { docLimit: 140, maxPerSource: 5, maxClusters: 26, docsPerCluster: 4 })
+      planClusters(ctx, { docLimit: 140, maxPerSource: 5, maxClusters: 26, docsPerCluster: 4 })
     );
 
     const extracted = await step.do("extract-and-persist-clusters", RETRY, async () =>
-      extractAndPersistClusters(this.env, clustered.plannedClusters, { maxDrafts: MAX_DRAFTS_PER_EDITION })
+      extractAndPersistClusters(ctx, clustered.plannedClusters, { maxDrafts: MAX_DRAFTS_PER_EDITION })
     );
 
     const drafted = await step.do("draft-changed-events", RETRY, async () => {
       const ids = await selectEventsToDraft(
-        this.env.DB,
+        ctx.db,
         extracted.eventsNeedingDraft.map((e) => e.eventId),
         MAX_DRAFTS_PER_EDITION
       );
-      return draftEvents(this.env, ids);
+      return draftEvents(ctx, ids);
     });
 
     const publication = await step.do("publish-edition-snapshot", RETRY, async () =>
-      publishCurrentEdition(this.env, { refreshLongGap: true, startedAtIso: startedAt })
+      publishCurrentEdition(ctx, { refreshLongGap: true, startedAtIso: startedAt })
     );
 
     return {

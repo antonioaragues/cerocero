@@ -1,4 +1,5 @@
-import type { Env, ParsedFeedItem, SourceConfig } from "../types.ts";
+import type { AppContext } from "../ports/context.ts";
+import type { ParsedFeedItem, SourceConfig } from "../types.ts";
 import { fetchSourceFeed } from "../sources/ingest.ts";
 import {
   documentFreshnessCutoffIso,
@@ -30,7 +31,7 @@ export function filterFreshItems(items: ParsedFeedItem[], cutoffIso: string): Pa
  * storing new documents in R2 + D1 and recording per-source health.
  */
 export async function ingestSources(
-  env: Env,
+  ctx: AppContext,
   sources: SourceConfig[],
   options: { itemsPerFeed?: number; concurrency?: number } = {}
 ): Promise<IngestSummary> {
@@ -51,9 +52,9 @@ export async function ingestSources(
     const batch = sources.slice(i, i + concurrency);
     const results = await Promise.all(
       batch.map(async (source) => {
-        const prev = await getSourceFetchHeaders(env.DB, source.id);
+        const prev = await getSourceFetchHeaders(ctx.db, source.id);
         const fetched = await fetchSourceFeed(source, prev);
-        await updateSourceFetchState(env.DB, source.id, fetched.etag, fetched.lastModified, {
+        await updateSourceFetchState(ctx.db, source.id, fetched.etag, fetched.lastModified, {
           ok: fetched.status !== "error",
           error: fetched.error,
         });
@@ -74,7 +75,7 @@ export async function ingestSources(
       summary.staleItemsSkipped += res.items.length - fresh.length;
 
       for (const item of fresh.slice(0, itemsPerFeed)) {
-        const stored = await storeIngestedDocument(env, res.source, item);
+        const stored = await storeIngestedDocument(ctx, res.source, item);
         if (stored.inserted) summary.newDocumentsCount += 1;
       }
     }

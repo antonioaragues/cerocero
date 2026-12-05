@@ -5,51 +5,40 @@ import {
   generateEmbeddings,
   upsertEventEmbedding,
 } from "../src/llm/embeddings.ts";
-import type { Env } from "../src/types.ts";
+import { vectorizeIndex, workersAiEmbeddings } from "../src/adapters/cloudflare/context.ts";
+import type { Embeddings, VectorIndex, VectorMatch } from "../src/ports/vectors.ts";
 
-/**
- * Workers AI + Vectorize are remote-only bindings (not available in local dev), so the semantic
- * clustering path is exercised here against faithful fakes of both bindings.
- */
-function fakeEnv(options: {
-  matches?: (vector: number[]) => Array<{ id: string; score: number; metadata?: Record<string, unknown> }>;
-  aiFails?: boolean;
-}) {
-  const aiRun = vi.fn(async (_model: string, input: { text: string[] }) => {
-    if (options.aiFails) throw new Error("AI unavailable");
-    // Deterministic 3-dim "embedding": text length, vowel count, first char code
-    return {
-      data: input.text.map((t) => [t.length, (t.match(/[aeiou]/gi) ?? []).length, t.charCodeAt(0)]),
-    };
+/** Deterministic 3-dim "embedding": text length, vowel count, first char code. */
+const fakeVector = (t: string) => [t.length, (t.match(/[aeiou]/gi) ?? []).length, t.charCodeAt(0)];
+
+function fakePorts(options: { matches?: (vector: number[]) => VectorMatch[]; embeddingsFail?: boolean }) {
+  const embed = vi.fn(async (texts: string[]) => {
+    if (options.embeddingsFail) throw new Error("AI unavailable");
+    return texts.map(fakeVector);
   });
-  const query = vi.fn(async (vector: number[]) => ({ matches: options.matches?.(vector) ?? [] }));
-  const upsert = vi.fn(async () => ({}));
-  const env = {
-    AI: { run: aiRun },
-    VECTOR_INDEX: { query, upsert },
-  } as unknown as Env;
-  return { env, aiRun, query, upsert };
+  const query = vi.fn(async (vector: number[]) => options.matches?.(vector) ?? []);
+  const upsert = vi.fn(async () => {});
+  const embeddings: Embeddings = { model: "fake", embed };
+  const vectors: VectorIndex = { query, upsert };
+  return { ctx: { embeddings, vectors }, embed, query, upsert };
 }
 
 describe("generateEmbeddings", () => {
-  it("batches texts in chunks of 50 and preserves order", async () => {
-    const { env, aiRun } = fakeEnv({});
-    const texts = Array.from({ length: 120 }, (_, i) => `texto ${i}`);
-    const vectors = await generateEmbeddings(env, texts);
-    expect(aiRun).toHaveBeenCalledTimes(3);
-    expect(vectors).toHaveLength(120);
-    expect(vectors?.[119]?.[0]).toBe("texto 119".length);
+  it("delegates to the embeddings port", async () => {
+    const { ctx, embed } = fakePorts({});
+    expect(await generateEmbeddings(ctx, ["hola"])).toEqual([fakeVector("hola")]);
+    expect(embed).toHaveBeenCalledOnce();
   });
 
-  it("returns null when Workers AI is not bound (local development)", async () => {
-    expect(await generateEmbeddings({} as Env, ["a"])).toBeNull();
+  it("returns null without an embeddings provider (local development)", async () => {
+    expect(await generateEmbeddings({}, ["a"])).toBeNull();
   });
 });
 
 describe("findCandidateEventsForTexts (§3.3 semantic candidates)", () => {
   it("returns the union of close active events above the similarity threshold", async () => {
     const now = Date.now();
-    const { env, query } = fakeEnv({
+    const { ctx, query } = fakePorts({
       matches: (vector) =>
         vector[0] === "Debate electoral".length
           ? [
@@ -58,31 +47,31 @@ describe("findCandidateEventsForTexts (§3.3 semantic candidates)", () => {
             ]
           : [{ id: "pensiones", score: 0.71, metadata: { updatedAtMs: now } }],
     });
-    const ids = await findCandidateEventsForTexts(env, ["Debate electoral", "Subida de las pensiones"]);
+    const ids = await findCandidateEventsForTexts(ctx, ["Debate electoral", "Subida de las pensiones"]);
     expect(query).toHaveBeenCalledTimes(2);
     expect(ids.sort()).toEqual(["debate", "pensiones"]);
   });
 
   it("ignores events outside the 3-day window", async () => {
     const old = Date.now() - 4 * 24 * 60 * 60 * 1000;
-    const { env } = fakeEnv({ matches: () => [{ id: "old", score: 0.95, metadata: { updatedAtMs: old } }] });
-    expect(await findCandidateEventsForTexts(env, ["x"])).toEqual([]);
+    const { ctx } = fakePorts({ matches: () => [{ id: "old", score: 0.95, metadata: { updatedAtMs: old } }] });
+    expect(await findCandidateEventsForTexts(ctx, ["x"])).toEqual([]);
   });
 
-  it("never throws: a Workers AI outage only means no extra candidates", async () => {
-    const { env } = fakeEnv({ aiFails: true });
-    await expect(findCandidateEventsForTexts(env, ["x"])).resolves.toEqual([]);
+  it("never throws: an embeddings outage only means no extra candidates", async () => {
+    const { ctx } = fakePorts({ embeddingsFail: true });
+    await expect(findCandidateEventsForTexts(ctx, ["x"])).resolves.toEqual([]);
   });
 
-  it("is a no-op without bindings", async () => {
-    expect(await findCandidateEventsForTexts({} as Env, ["x"])).toEqual([]);
+  it("is a no-op without embeddings or vector index", async () => {
+    expect(await findCandidateEventsForTexts({}, ["x"])).toEqual([]);
   });
 });
 
 describe("upsertEventEmbedding", () => {
   it("stores section and update time as metadata for the 3-day filter", async () => {
-    const { env, upsert } = fakeEnv({});
-    await upsertEventEmbedding(env, "event-1", [0.1, 0.2], "nacional", "2026-11-27T10:00:00Z");
+    const { ctx, upsert } = fakePorts({});
+    await upsertEventEmbedding(ctx, "event-1", [0.1, 0.2], "nacional", "2026-11-27T10:00:00Z");
     expect(upsert).toHaveBeenCalledWith([
       {
         id: "event-1",
@@ -90,5 +79,24 @@ describe("upsertEventEmbedding", () => {
         metadata: { section: "nacional", updatedAtMs: Date.parse("2026-11-27T10:00:00Z") },
       },
     ]);
+  });
+});
+
+describe("Cloudflare adapters (Workers AI + Vectorize)", () => {
+  it("Workers AI embeddings batch texts in chunks of 50 and preserve order", async () => {
+    const run = vi.fn(async (_model: string, input: { text: string[] }) => ({ data: input.text.map(fakeVector) }));
+    const embeddings = workersAiEmbeddings({ run } as unknown as Ai);
+    const texts = Array.from({ length: 120 }, (_, i) => `texto ${i}`);
+    const vectors = await embeddings.embed(texts);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(vectors).toHaveLength(120);
+    expect(vectors?.[119]?.[0]).toBe("texto 119".length);
+  });
+
+  it("Vectorize queries ask for metadata and map matches to the port", async () => {
+    const query = vi.fn(async () => ({ matches: [{ id: "e1", score: 0.9, metadata: { updatedAtMs: 1 } }], count: 1 }));
+    const index = vectorizeIndex({ query, upsert: vi.fn() } as unknown as VectorizeIndex);
+    expect(await index.query([1, 2], { topK: 3 })).toEqual([{ id: "e1", score: 0.9, metadata: { updatedAtMs: 1 } }]);
+    expect(query).toHaveBeenCalledWith([1, 2], { topK: 3, returnMetadata: "all" });
   });
 });
