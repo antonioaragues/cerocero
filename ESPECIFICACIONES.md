@@ -212,8 +212,8 @@ En lugar de ejecutar todo el sistema a una sola frecuencia fija, un disparador p
 | Modo | Frecuencia | Alcance | Disparador y enfriamiento |
 |---|---|---|---|
 | **1. Radar rápido** (sin LLM) | Cada 2–3 min | Fuentes de alerta y pulso rápido: AEMET, 112, Adif/Renfe, RSS de agencias y cuentas oficiales en Bluesky/Telegram | Siempre activo. Usa `ETag`/`If-Modified-Since`; si no hay cambios termina en milisegundos |
-| **2. Modo «En vivo / Crítico»** | Cada 3–5 min (acotado al evento) | Re-consulta solo fuentes oficiales, agencias y coberturas vinculadas al acontecimiento crítico, actualizando su ficha, cronología y *Avisos* | Se activa automáticamente ante una alerta grave de nivel A o si el radar detecta **≥ 3 orígenes independientes nuevos en < 15 min** sobre un hecho de alto impacto (atentado, accidente grave, apagón). Se desactiva solo tras 60–90 min sin novedades sustanciales |
-| **3. Edición estándar** | Cada 30–60 min | Lista completa de fuentes (§6), agrupación, verificación y publicación de portada | Siempre activo |
+| **2. Modo «En vivo / Crítico»** | Cada 3–5 min (acotado al evento) | Re-consulta solo fuentes oficiales, agencias y coberturas vinculadas al acontecimiento crítico, actualizando su ficha, cronología y *Avisos* | Se activa automáticamente ante una alerta grave de nivel A o si el radar detecta **≥ 3 orígenes independientes nuevos en < 15 min** sobre un hecho de alto impacto (atentado, accidente grave, apagón). Se desactiva solo tras 60–90 min sin novedades sustanciales. Las actualizaciones focalizadas gastan LLM y están desactivadas por defecto (`LIVE_UPDATES=1` las activa) |
+| **3. Edición estándar** | A horas fijas en hora local: por defecto 7:00, 15:00 y 23:00 (Europe/Madrid) | Lista completa de fuentes (§6), agrupación, verificación y publicación de portada | Siempre activo. Horas y zona configurables (`EDITION_HOURS`, `EDITION_TIMEZONE`) |
 
 ### Etapas del pipeline (duradero e idempotente)
 
@@ -238,7 +238,7 @@ Arquitectura 100% *serverless* sobre **Cloudflare** (gestionada con la CLI ofici
         │
         ├─► Si existe evento en live_mode → Cloudflare Workflow focalizado (cada 3-5 min)
         │
-        └─► Cada 30-60 min → Cloudflare Workflow de edición completa
+        └─► A las horas de edición (7, 15 y 23 h) → Cloudflare Workflow de edición completa
                                 │
         ┌───────────────────────┼───────────────────────┐
         ▼                       ▼                       ▼
@@ -269,7 +269,7 @@ Arquitectura 100% *serverless* sobre **Cloudflare** (gestionada con la CLI ofici
 
 - X (Twitter) como fuente (por coste de API) y publicación directa desde cuentas sociales no oficiales.
 - App nativa.
-- Cuentas de usuario y sincronización entre dispositivos.
+- Cuentas de usuario y sincronización entre dispositivos. Excepción: la cuenta con correo para proponer y votar noticias (§11).
 - Agrupación por temas.
 - Personalización (por ejemplo, por comunidad autónoma).
 - Sección de Deportes.
@@ -277,6 +277,146 @@ Arquitectura 100% *serverless* sobre **Cloudflare** (gestionada con la CLI ofici
 ## 10. Pendiente de concretar
 
 - **Calibración de la importancia.** Fijar cuánto pesa cada señal de §3.5 y la puntuación mínima para entrar en portada. Se ajustará con noticias reales: el sistema propone el orden de varios días y se compara con el criterio propio.
-- **Modelos en OpenRouter (configuración inicial):** extracción/rúbrica con `google/gemini-2.5-flash` (respaldo `openai/gpt-5-mini`) y redacción condicional con `anthropic/claude-sonnet-5.5` (respaldo `google/gemini-3-flash-preview`). Pendiente fijar el techo de coste mensual en la clave de OpenRouter.
+- **Modelos (configuración inicial, vía OpenRouter):** extracción/rúbrica con `deepseek/deepseek-v4.1-flash-1017` (respaldo `openai/gpt-5-mini`) y redacción condicional con `anthropic/claude-sonnet-5.5` (respaldo `google/gemini-3-flash-preview`). Pendiente fijar el techo de coste mensual en la clave de OpenRouter.
 - **Alcance geográfico de «Avisos».** Definir qué umbral entra en la cinta superior sin personalización regional (p. ej. avisos rojos de AEMET en cualquier provincia + incidencias ferroviarias/estatales de alto impacto).
 - **Nombre del producto.**
+
+## 11. Propuestas de los lectores
+
+Estado: especificada, sin implementar. Las cifras marcadas como *valor inicial* se ajustarán con el uso.
+
+### 11.1 Qué es
+
+Un lector con cuenta propone una noticia mediante un enlace: un artículo de un medio, una publicación en redes o un documento oficial. Otros lectores con cuenta la votan. Si en las **2 ediciones siguientes** no llega a la portada, se descarta.
+
+**Encaje con el método:**
+
+- Una propuesta es una **señal de nivel D** (§3.1). Nunca se publica por sí sola, nunca confirma una afirmación y nunca cuenta como origen.
+- Una propuesta llega a la portada solo si las **fuentes del catálogo** documentan el acontecimiento y este alcanza la importancia necesaria por las mismas señales que el resto (§3.5).
+- **Los votos solo priorizan la investigación**: deciden qué propuestas se investigan antes en cada edición. No suman a la importancia ni se muestran en la portada ni en las fichas.
+- Lo que aporta una propuesta es **descubrir antes**: vincula al lector con un acontecimiento que el catálogo quizá aún no ha agrupado o que habría quedado por debajo del corte de investigación.
+
+### 11.2 Ciclo de vida
+
+| Estado | Cuándo | Lo ve |
+|---|---|---|
+| **Recibida** | Al enviarla, mientras pasan los filtros automáticos (§11.6) | Su autor |
+| **Abierta** | Ha pasado los filtros. Se puede votar | Todos, en la página «Propuestas» |
+| **En portada** | El acontecimiento al que se vinculó aparece en cualquier lista publicada (Lo importante o una sección) | Todos, con enlace a la ficha |
+| **Descartada** | Tras 2 ediciones completas sin llegar a la portada, o por un filtro | Solo su autor, con el motivo |
+| **Retirada** | Por moderación (§11.6) | Solo su autor, con el motivo |
+
+**Al recibirla:**
+
+- Si la URL ya es un documento del catálogo, no se crea propuesta: se responde «Ya la tenemos» con enlace a la ficha, si existe.
+- Si otra propuesta abierta tiene la misma URL canónica, o se vincula al mismo acontecimiento, se suma como voto a la existente.
+- Se descarga la página propuesta (§11.7) para obtener su titular, medio y fecha. Si no se puede descargar, como pasa en muchas redes sociales, el lector escribe el titular, con un máximo de 140 caracteres.
+
+**En cada edición completa:**
+
+1. Se toman las propuestas abiertas ordenadas por votos y, a igualdad, por antigüedad. Las **10 primeras** (*valor inicial*) se investigan en esa edición.
+2. **Investigar** es agrupar el documento propuesto (§3.3) contra los acontecimientos activos y contra los documentos del catálogo de las últimas 48 horas. Usa embeddings y la decisión de agrupación del LLM, sin extracción de afirmaciones porque el nivel D no las usa. No hay búsqueda abierta en la web: la lista de fuentes sigue siendo cerrada (§6).
+3. Si se vincula a un acontecimiento, la propuesta queda enlazada a él. Si no, sigue abierta.
+4. Al publicar la edición, las propuestas cuyo acontecimiento está en una lista pasan a **En portada**. Las demás suman una edición. Al llegar a 2 se **descartan**.
+
+**Motivos de descarte**, calculados a partir del estado del pipeline:
+
+- «Ninguna fuente del catálogo ha publicado sobre esto todavía».
+- «Las fuentes lo recogen, pero no ha tenido importancia suficiente para la portada».
+- «No es una noticia de actualidad», según el filtro de §11.6.
+- «Duplicada de otra propuesta», que suma el voto a la otra.
+
+Una propuesta descartada no vuelve a abrirse. Si el acontecimiento llega más tarde a la portada, la ficha de «Mis propuestas» lo indica con un enlace, sin cambiar el estado.
+
+### 11.3 Votos
+
+- **Un voto por cuenta y propuesta**, que se puede retirar. No hay votos negativos.
+- Proponer cuenta como voto a la propia propuesta.
+- El número de votos se muestra **solo en la página «Propuestas»**.
+- **Límites por cuenta** (*valores iniciales*): 5 propuestas al día y 50 votos al día.
+
+### 11.4 Página «Propuestas»
+
+- Está separada de la portada. Se enlaza desde el pie y desde «Cómo se elabora», no desde la navegación de secciones.
+- Cada propuesta abierta muestra:
+  - el titular original de la página propuesta;
+  - el medio o dominio, enlazado al original;
+  - la hora y el número de votos;
+  - la marca **«Sin verificar · propuesta por lectores»**.
+- Sin texto redactado por cerocero, sin imagen y sin nombre del autor: las propuestas son anónimas en público.
+- Orden: votos y, a igualdad, la más reciente.
+- Las propuestas en portada se muestran durante 24 horas con enlace a la ficha. Las descartadas y retiradas desaparecen de la lista pública.
+- **«Mis propuestas»**, visible solo para su autor: estado, motivo de descarte o retirada y enlace a la ficha cuando la hay.
+- En la ficha de un acontecimiento que llegó por una propuesta puede aparecer una nota en la cronología: «Un lector lo propuso a las 10:42». No dice quién ni cuántos votos tuvo.
+
+### 11.5 Cuentas
+
+- **La cuenta solo sirve para proponer y votar.** Leer cerocero sigue sin cuenta. El contador de pendientes y la memoria de lectura siguen en el dispositivo (§4.1).
+- **Alta y acceso por enlace mágico** al correo. Sin contraseñas ni nombre de usuario.
+- **Datos:** correo, fecha de alta, propuestas, votos y la última fecha de acceso. Nada más: ni nombre ni perfil público.
+- **Sesión:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`, solo para la sesión. Es estrictamente necesaria para el servicio pedido y no requiere consentimiento, pero se explica en la página de Privacidad.
+- **Base legal (RGPD):** ejecución del servicio que el lector solicita (art. 6.1.b). Hace falta una página de Privacidad con responsable, finalidad, conservación y derechos.
+- **Derechos:**
+  - Borrar la cuenta desde «Mis propuestas»: se borran el correo y los votos, y sus propuestas abiertas se retiran.
+  - Exportar sus datos en JSON.
+- **Conservación:** las cuentas sin acceso en 24 meses se borran tras un aviso por correo (*valor inicial*).
+- **Avisos por correo, opcionales y desactivados por defecto:** cuando una propuesta propia entra en portada o se descarta.
+
+### 11.6 Abuso y moderación
+
+**Filtros automáticos al recibir**, antes de que la propuesta sea visible:
+
+- Prueba antibots en el alta de la cuenta y al proponer, con un proveedor intercambiable.
+- URL `http(s)` válida. Se rechazan acortadores, IPs y dominios de una lista de bloqueo, y las URL descartadas en los últimos 7 días.
+- Clasificación con un modelo barato (salida JSON estricta):
+  - si es actualidad o no (rechaza tiendas, promociones, contenido antiguo);
+  - si contiene contenido ilegal, de odio o sexual explícito (rechaza y marca para revisión).
+
+**Denuncias:**
+
+- Cualquier lector con cuenta puede **denunciar** una propuesta abierta.
+- Con 3 denuncias de cuentas distintas (*valor inicial*), la propuesta se oculta hasta revisión.
+- **Revisión manual** desde el panel o la CLI de administración: retirar con motivo, restaurar, bloquear una cuenta o un dominio.
+
+**Reglamento de Servicios Digitales (DSA).** Las propuestas son contenido alojado de terceros. Hace falta:
+
+- un mecanismo de notificación y acción;
+- una explicación del motivo al autor de una propuesta retirada;
+- un punto de contacto publicado;
+- unas condiciones de uso que digan qué se puede proponer.
+
+**Cuentas abusivas.** Una cuenta con varias retiradas por moderación queda bloqueada para proponer y votar.
+
+### 11.7 Arquitectura
+
+- **Tablas:**
+  - `accounts` (correo, fechas, estado);
+  - `login_tokens` (un solo uso, 15 minutos);
+  - `proposals` (URL canónica, titular, dominio, estado, motivo, ediciones vistas, acontecimiento vinculado);
+  - `proposal_votes` (clave única cuenta + propuesta);
+  - `proposal_reports`.
+- **API:**
+  - `POST /api/auth/link` y `GET /api/auth/callback`;
+  - `GET /api/proposals` (pública, cacheada 60 s);
+  - `POST /api/proposals`;
+  - `PUT` y `DELETE /api/proposals/:id/vote`;
+  - `POST /api/proposals/:id/report`;
+  - `GET`, `DELETE` y exportación en `/api/me`.
+- **Pipeline:** una etapa nueva en la edición completa, entre la agrupación y las reglas: «Investigar propuestas» (§11.2). Otra después de publicar: «Actualizar propuestas».
+- **Descarga de la página propuesta** al recibirla:
+  - solo `http(s)`;
+  - resolviendo la IP de destino y rechazando direcciones privadas, para evitar SSRF;
+  - como mucho 3 redirecciones, 10 s y 2 MB;
+  - solo HTML;
+  - se guardan titular (`og:title` o `<title>`), medio (`og:site_name` o dominio), fecha y texto para la agrupación.
+- **Puertos nuevos**, en la línea de los actuales:
+  - `EmailSender` para enlaces mágicos y avisos;
+  - `BotCheck` para la prueba antibots.
+- **Coste:** investigar una propuesta es un embedding y, como mucho, una decisión de agrupación. El filtro de actualidad es una llamada a un modelo barato. Con 10 propuestas por edición, el coste de LLM es despreciable frente a la redacción.
+
+### 11.8 Fuera de esta fase
+
+- Comentarios, perfiles públicos y votos negativos.
+- Propuestas sin enlace, solo con texto.
+- Que los votos influyan en la importancia o en el orden de la portada.
+- Notificaciones push.
