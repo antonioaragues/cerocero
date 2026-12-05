@@ -159,3 +159,34 @@ describe("Node HTTP server", () => {
     expect((await serveStatic(ROOT, "/../package.json")).status).not.toBe(200);
   });
 });
+
+describe("LLM usage recording (llm_calls)", () => {
+  it("stores every attempt and summarises cost per task, provider and model", async () => {
+    const { llmCallRecorder, summarizeLlmUsage } = await import("../src/llm/usage.ts");
+    const record = llmCallRecorder(ctx.db);
+    await record({ task: "extraction", provider: "openrouter", model: "a/b", ok: true, usage: { promptTokens: 100, completionTokens: 10 }, costUsd: 0.002, latencyMs: 800 });
+    await record({ task: "extraction", provider: "openrouter", model: "a/b", ok: true, usage: { promptTokens: 50, completionTokens: 5 }, costUsd: 0.001, latencyMs: 400 });
+    await record({ task: "drafting", provider: "openai", model: "gpt-5", ok: true, usage: { promptTokens: 10 }, latencyMs: 1200 });
+    await record({ task: "drafting", provider: "groq", model: "llama", ok: false, error: "HTTP 503", latencyMs: 90 });
+
+    const summary = await summarizeLlmUsage(ctx.db, new Date(Date.now() - 60_000).toISOString());
+    expect(summary.totals).toEqual({ calls: 4, failures: 1, costUsd: 0.003, callsWithoutCost: 1 });
+    expect(summary.rows[0]).toMatchObject({
+      task: "extraction",
+      provider: "openrouter",
+      model: "a/b",
+      calls: 2,
+      promptTokens: 150,
+      completionTokens: 15,
+      costUsd: 0.003,
+      avgLatencyMs: 600,
+    });
+  });
+
+  it("is exposed to admins in /api/admin/llm-usage", async () => {
+    const { handleApiRequest } = await import("../src/http/api.ts");
+    const res = await handleApiRequest(new Request("http://x/api/admin/llm-usage?hours=48"), { ctx, jobs: inProcessScheduler(raw, ctx) });
+    expect(res?.status).toBe(200);
+    expect(await res?.json()).toMatchObject({ hours: 48, rows: [], totals: { calls: 0 } });
+  });
+});

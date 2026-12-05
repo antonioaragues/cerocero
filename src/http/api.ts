@@ -11,6 +11,7 @@ import {
 } from "../db/repository.ts";
 import { publishCurrentEdition } from "../pipeline/publish.ts";
 import { runFastRadarTick, runSchedulerTick } from "../jobs/tick.ts";
+import { LLM_CALLS_RETENTION_DAYS, summarizeLlmUsage } from "../llm/usage.ts";
 import { DEMO_EDITION_SNAPSHOT } from "../demo-edition.ts";
 
 /**
@@ -234,6 +235,17 @@ async function handleAdminRequest(request: Request, url: URL, { ctx, jobs }: Api
       return jsonResponse({ error: "Parámetro time no válido" }, 400, "no-store");
     }
     return jsonResponse({ ok: true, ...(await runSchedulerTick(ctx, jobs, scheduledAt)) }, 200, "no-store");
+  }
+
+  // LLM usage and cost per task, provider and model (?hours=24, up to the retention window)
+  if (url.pathname === "/api/admin/llm-usage" && request.method === "GET") {
+    const hours = Number(url.searchParams.get("hours") ?? 24);
+    if (!Number.isFinite(hours) || hours <= 0) {
+      return jsonResponse({ error: "Parámetro hours no válido" }, 400, "no-store");
+    }
+    const window = Math.min(hours, LLM_CALLS_RETENTION_DAYS * 24);
+    const sinceIso = new Date(Date.now() - window * 60 * 60 * 1000).toISOString();
+    return jsonResponse({ hours: window, ...(await summarizeLlmUsage(ctx.db, sinceIso)) }, 200, "no-store");
   }
 
   // Trigger a fast radar tick

@@ -48,7 +48,21 @@ npm run dev
 
 Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
 
-Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
+Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:google/gemini-2.5-flash, openai:gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
+
+Proveedores:
+
+- `openrouter`: `OPENROUTER_API_KEY`.
+- `openai`: `OPENAI_API_KEY` (y `OPENAI_BASE_URL` si va por un proxy).
+- Cualquier otro endpoint compatible con la API de OpenAI (Groq, Together, Azure, vLLM, Ollama…): pon el nombre que quieras en la cadena y define `LLM_PROVIDER_<NOMBRE>_BASE_URL` y, si hace falta, `_API_KEY`. Opcionales: `_API_KEY_HEADER` (Azure usa `api-key`) y `_JSON_MODE` (`json_schema` por defecto, `json_object` o `none` para servidores que no aplican esquemas). Ejemplo: `groq:llama-3.3-70b-versatile` con `LLM_PROVIDER_GROQ_BASE_URL=https://api.groq.com/openai/v1`.
+
+**Uso y coste.** Cada llamada, también las fallidas, se guarda en la tabla `llm_calls` (tarea, proveedor, modelo, tokens, coste, latencia) durante 90 días. OpenRouter informa del coste real de cada llamada; para el resto, define precios en `LLM_PRICES` (USD por millón de tokens), por ejemplo `{"openai:gpt-5-mini": {"input": 0.25, "output": 2}}`. Resumen por tarea, proveedor y modelo:
+
+```bash
+curl -H "Authorization: Bearer $ADMIN_TOKEN" "https://cerocero.org/api/admin/llm-usage?hours=24"
+```
+
+En Cloudflare, las variables nuevas de proveedor se añaden a `env` en `cloudflare.config.ts` (texto) y las claves como secretos en `.prod.vars`.
 
 Para forzar una edición sin esperar al cron:
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createLlmRouter, parseModelChain, type LlmProvider } from "../src/adapters/llm/router.ts";
+import { costFromPrices, createLlmRouter, parseModelChain, type LlmProvider } from "../src/adapters/llm/router.ts";
 import { DEFAULT_LLM_ROUTES, llmRoutesFromVars } from "../src/adapters/llm/config.ts";
 
 const request = {
@@ -91,5 +91,72 @@ describe("createLlmRouter", () => {
   it("fails clearly when no provider can serve a task", async () => {
     const router = createLlmRouter(routes, []);
     await expect(router.generateJson(request)).rejects.toThrow(/No hay ningún proveedor/);
+  });
+});
+
+describe("usage and cost tracking", () => {
+  const routes = {
+    extraction: parseModelChain("openai:gpt-5-mini, openrouter:google/gemini-2.5-flash"),
+    drafting: parseModelChain("openrouter:m4"),
+  };
+
+  it("reports every attempt, with cost from the price table when the provider does not give it", async () => {
+    const calls: unknown[] = [];
+    const openai: LlmProvider = {
+      name: "openai",
+      isConfigured: () => true,
+      generateJson: (async () => ({
+        data: { ok: true },
+        provider: "openai",
+        modelUsed: "gpt-5-mini",
+        usage: { promptTokens: 1_000_000, completionTokens: 500_000 },
+      })) as LlmProvider["generateJson"],
+    };
+    const router = createLlmRouter(routes, [openai], {
+      prices: { "openai:gpt-5-mini": { input: 0.25, output: 2 } },
+      onCall: (c) => void calls.push(c),
+    });
+    const result = await router.generateJson(request);
+    expect(result.costUsd).toBeCloseTo(1.25);
+    expect(calls).toEqual([
+      expect.objectContaining({ task: "extraction", provider: "openai", model: "gpt-5-mini", ok: true, costUsd: 1.25, schemaName: "t" }),
+    ]);
+  });
+
+  it("prefers the cost reported by the provider and records failed attempts too", async () => {
+    const calls: Array<{ ok: boolean; provider: string; costUsd?: number; error?: string }> = [];
+    const router = createLlmRouter(
+      routes,
+      [
+        provider("openai", { fails: true }),
+        {
+          ...provider("openrouter"),
+          generateJson: (async () => ({ data: { ok: true }, provider: "openrouter", modelUsed: "x", costUsd: 0.0042 })) as LlmProvider["generateJson"],
+        },
+      ],
+      { prices: { "openrouter:x": { input: 100, output: 100 } }, onCall: (c) => void calls.push(c) }
+    );
+    const result = await router.generateJson(request);
+    expect(result.costUsd).toBe(0.0042);
+    expect(calls.map((c) => [c.provider, c.ok])).toEqual([
+      ["openai", false],
+      ["openrouter", true],
+    ]);
+    expect(calls[0]?.error).toContain("caído");
+  });
+
+  it("a failing recorder never breaks the call", async () => {
+    const router = createLlmRouter(routes, [provider("openai")], {
+      onCall: () => {
+        throw new Error("base de datos caída");
+      },
+    });
+    await expect(router.generateJson(request)).resolves.toMatchObject({ data: { ok: true } });
+  });
+
+  it("computes cost from prices only when tokens are known", () => {
+    expect(costFromPrices({ "a:b": { input: 1, output: 2 } }, "a", "b", { promptTokens: 2_000_000 })).toBe(2);
+    expect(costFromPrices({ "a:b": { input: 1, output: 2 } }, "a", "b")).toBeUndefined();
+    expect(costFromPrices({}, "a", "b", { promptTokens: 10 })).toBeUndefined();
   });
 });

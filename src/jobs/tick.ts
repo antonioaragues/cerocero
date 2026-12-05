@@ -9,6 +9,7 @@ import {
   seedSourceCatalog,
 } from "../db/repository.ts";
 import { ingestSources } from "../pipeline/ingest.ts";
+import { pruneOldLlmCalls } from "../llm/usage.ts";
 import { planScheduledAction, jobInstanceId } from "../schedule.ts";
 
 export interface RadarTickResult {
@@ -28,6 +29,7 @@ export async function runFastRadarTick(ctx: AppContext): Promise<RadarTickResult
   const liveEventsExpired = await expireStaleLiveEvents(ctx.db);
   const staleDocumentsRetired = await retireStaleDocuments(ctx.db);
   await pruneOldRawText(ctx.db);
+  await pruneOldLlmCalls(ctx.db).catch(() => 0);
   const radar = await ingestSources(ctx, getSourcesByTier("radar"), { itemsPerFeed: 8 });
   return {
     radarSourcesChecked: radar.sourcesChecked,

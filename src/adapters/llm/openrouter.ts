@@ -1,3 +1,4 @@
+import { parseModelJson } from "./json.ts";
 import type { LlmProvider } from "./router.ts";
 
 const DEFAULT_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -13,8 +14,9 @@ export function isUsableApiKey(key: string | undefined): key is string {
 }
 
 /**
- * OpenRouter provider: strict JSON Schema output (`require_parameters: true`) and OpenRouter's
- * native fallback across the models of the group. The response is validated with Zod.
+ * OpenRouter provider: strict JSON Schema output (`require_parameters: true`), OpenRouter's
+ * native fallback across the models of the group and the real cost of each call (usage
+ * accounting). The response is validated with Zod.
  */
 export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvider {
   return {
@@ -48,6 +50,8 @@ export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvide
           provider: {
             require_parameters: true,
           },
+          // Usage accounting: the response carries the real cost of the call
+          usage: { include: true },
           response_format: {
             type: "json_schema",
             json_schema: {
@@ -70,7 +74,7 @@ export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvide
 
       const payload = (await response.json()) as {
         model?: string;
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
         choices?: Array<{ message?: { content?: string } }>;
       };
 
@@ -80,12 +84,13 @@ export function createOpenRouterProvider(options: OpenRouterOptions): LlmProvide
       }
 
       return {
-        data: request.zodSchema.parse(JSON.parse(rawContent)),
+        data: request.zodSchema.parse(parseModelJson(rawContent)),
         provider: "openrouter",
         modelUsed: payload.model ?? primaryModel,
         usage: payload.usage
           ? { promptTokens: payload.usage.prompt_tokens, completionTokens: payload.usage.completion_tokens }
           : undefined,
+        costUsd: typeof payload.usage?.cost === "number" ? payload.usage.cost : undefined,
       };
     },
   };

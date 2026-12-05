@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { LlmClient, LlmJsonRequest, LlmJsonResult, LlmTask } from "../../ports/llm.ts";
+import type { LlmCallRecord, LlmClient, LlmJsonRequest, LlmJsonResult, LlmTask, LlmUsage } from "../../ports/llm.ts";
 
 /** A model reached through a provider, e.g. `openrouter:google/gemini-2.5-flash`. */
 export interface ModelRef {
@@ -18,6 +18,16 @@ export interface LlmProvider {
 }
 
 export type LlmRoutes = Record<LlmTask, ModelRef[]>;
+
+/** USD per million tokens, keyed by `provider:model`. */
+export type LlmPrices = Record<string, { input: number; output: number }>;
+
+export interface LlmRouterOptions {
+  /** Prices used when the provider does not report the cost itself */
+  prices?: LlmPrices;
+  /** Called after every attempt (success or failure); awaited, must not throw */
+  onCall?: (call: LlmCallRecord) => Promise<void> | void;
+}
 
 /** Providers are lowercase names; model ids may contain «/» and «:» (e.g. `…:free`). */
 const PROVIDER_PREFIX = /^([a-z][a-z0-9-]*):(.+)$/;
@@ -39,6 +49,13 @@ export function parseModelChain(spec: string | undefined, defaultProvider = "ope
     });
 }
 
+/** Cost from configured prices; undefined when the model has no price or there are no tokens. */
+export function costFromPrices(prices: LlmPrices | undefined, provider: string, model: string, usage?: LlmUsage): number | undefined {
+  const price = prices?.[`${provider}:${model}`];
+  if (!price || !usage || (usage.promptTokens === undefined && usage.completionTokens === undefined)) return undefined;
+  return ((usage.promptTokens ?? 0) * price.input + (usage.completionTokens ?? 0) * price.output) / 1_000_000;
+}
+
 /** Consecutive models of the same provider go in one call, so the provider's own fallback is used. */
 function groupByProvider(chain: ModelRef[]): Array<{ provider: string; models: string[] }> {
   const groups: Array<{ provider: string; models: string[] }> = [];
@@ -56,12 +73,21 @@ function groupByProvider(chain: ModelRef[]): Array<{ provider: string; models: s
 /**
  * LlmClient that routes each task through its chain of models, falling back across providers
  * when a call fails. Providers missing from `providers` or without credentials are skipped.
+ * Every attempt is reported to `onCall` with tokens, cost and latency.
  */
-export function createLlmRouter(routes: LlmRoutes, providers: LlmProvider[]): LlmClient {
+export function createLlmRouter(routes: LlmRoutes, providers: LlmProvider[], options: LlmRouterOptions = {}): LlmClient {
   const byName = new Map(providers.map((p) => [p.name, p]));
 
   const usableGroups = (task: LlmTask) =>
     groupByProvider(routes[task] ?? []).filter((g) => byName.get(g.provider)?.isConfigured());
+
+  const report = async (call: LlmCallRecord) => {
+    try {
+      await options.onCall?.(call);
+    } catch {
+      // Usage tracking never breaks a call
+    }
+  };
 
   return {
     isConfigured() {
@@ -76,17 +102,40 @@ export function createLlmRouter(routes: LlmRoutes, providers: LlmProvider[]): Ll
       }
       let lastError: unknown;
       for (const group of groups) {
+        const started = Date.now();
         try {
-          return await byName.get(group.provider)!.generateJson(request, group.models);
+          const result = await byName.get(group.provider)!.generateJson(request, group.models);
+          const costUsd = result.costUsd ?? costFromPrices(options.prices, result.provider, result.modelUsed, result.usage);
+          await report({
+            task: request.task,
+            schemaName: request.schemaName,
+            provider: result.provider,
+            model: result.modelUsed,
+            ok: true,
+            usage: result.usage,
+            costUsd,
+            latencyMs: Date.now() - started,
+          });
+          return { ...result, costUsd };
         } catch (err) {
           lastError = err;
+          const message = err instanceof Error ? err.message : String(err);
+          await report({
+            task: request.task,
+            schemaName: request.schemaName,
+            provider: group.provider,
+            model: group.models[0],
+            ok: false,
+            error: message,
+            latencyMs: Date.now() - started,
+          });
           console.error(
             JSON.stringify({
               event: "llm_provider_failed",
               task: request.task,
               provider: group.provider,
               models: group.models,
-              error: err instanceof Error ? err.message : String(err),
+              error: message,
             })
           );
         }

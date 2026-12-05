@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { AppContext } from "../../ports/context.ts";
 import { createLlmClientFromVars, type LlmVars } from "../llm/config.ts";
+import { llmCallRecorder } from "../../llm/usage.ts";
 import { sqliteDatabase } from "./sqlite.ts";
 import { fileBlobStore, sqliteKv } from "./stores.ts";
 
@@ -27,14 +28,15 @@ export interface NodeConfig extends LlmVars {
  * as in local Cloudflare development).
  */
 export function createNodeContext(raw: DatabaseSync, config: NodeConfig, dataDir: string): AppContext {
+  const db = sqliteDatabase(raw);
   return {
     config: {
       environment: config.ENVIRONMENT || "production",
       adminToken: config.ADMIN_TOKEN || undefined,
     },
-    db: sqliteDatabase(raw),
+    db,
     kv: sqliteKv(raw),
     blobs: config.BLOB_STORE === "none" ? undefined : fileBlobStore(join(dataDir, "blobs")),
-    llm: createLlmClientFromVars(config),
+    llm: createLlmClientFromVars(config, { onCall: llmCallRecorder(db) }),
   };
 }

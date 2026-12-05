@@ -3,6 +3,9 @@ OPENROUTER_API_KEY=sk-or-v1-replace-me
 # LLM routes per task: ordered fallback chain of «provider:model». Optional (defaults below).
 LLM_EXTRACTION=openrouter:google/gemini-2.5-flash, openrouter:openai/gpt-5-mini
 LLM_DRAFTING=openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-flash-preview
+# Other providers: openai (OPENAI_API_KEY) or any OpenAI-compatible endpoint via
+# LLM_PROVIDER_<NAME>_BASE_URL / _API_KEY. Prices for cost tracking (USD per million tokens):
+# LLM_PRICES={"openai:gpt-5-mini": {"input": 0.25, "output": 2}}
 # Optional: route OpenRouter calls through Cloudflare AI Gateway
 # AI_GATEWAY_OPENROUTER_URL=https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY_ID>/openrouter/v1/chat/completions
 # Optional: protect /api/admin/* endpoints in production

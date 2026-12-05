@@ -2,6 +2,7 @@ import type { AppContext } from "../../ports/context.ts";
 import type { BlobStore, KeyValueStore } from "../../ports/storage.ts";
 import type { Embeddings, VectorIndex } from "../../ports/vectors.ts";
 import { createLlmClientFromVars } from "../llm/config.ts";
+import { llmCallRecorder } from "../../llm/usage.ts";
 import type { Env } from "./env.ts";
 
 /** Workers KV behind the KeyValueStore port. */
@@ -82,6 +83,7 @@ export function createCloudflareContext(env: Env): AppContext {
     blobs: env.RAW_DOCS ? r2Store(env.RAW_DOCS) : undefined,
     embeddings: env.AI ? workersAiEmbeddings(env.AI) : undefined,
     vectors: env.VECTOR_INDEX ? vectorizeIndex(env.VECTOR_INDEX) : undefined,
-    llm: createLlmClientFromVars(env),
+    // Every LLM attempt is recorded in llm_calls (tokens, cost, latency) to compare providers
+    llm: createLlmClientFromVars(env, { onCall: llmCallRecorder(env.DB) }),
   };
 }

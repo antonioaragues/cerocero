@@ -29,6 +29,22 @@ export interface LlmJsonResult<T> {
   provider: string;
   modelUsed: string;
   usage?: LlmUsage;
+  /** Cost in USD when known: reported by the provider or computed from configured prices */
+  costUsd?: number;
+}
+
+/** One attempt against one provider (successful or not), for usage and cost tracking. */
+export interface LlmCallRecord {
+  task: LlmTask;
+  schemaName?: string;
+  provider: string;
+  /** Model that answered, or the first one tried when the call failed */
+  model?: string;
+  ok: boolean;
+  error?: string;
+  usage?: LlmUsage;
+  costUsd?: number;
+  latencyMs: number;
 }
 
 export interface LlmClient {
