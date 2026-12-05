@@ -70,3 +70,26 @@ describe("parseFeedXml & detectWireOrigin", () => {
     expect(isNonNewsNoise("El Congreso aprueba la reforma ferroviaria")).toBe(false);
   });
 });
+
+describe("entries that link to data files", () => {
+  it("skips AEMET's «Estado completo de avisos» bundle and keeps the individual alerts", () => {
+    const aemet = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <title>AEMET - Avisos de fenómenos meteorológicos adversos - España</title>
+        <entry>
+          <title>Estado completo de avisos para España</title>
+          <summary>Fichero tar.gz que contiene todos los avisos para Península, Illes Balears, Ceuta y Melilla de 18:54 05-12-2026 CET (UTC+1) a 23:59 07-12-2026 CET (UTC+1).</summary>
+          <link href="https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261205175405_AFAE.tar.gz"/>
+          <updated>2026-12-05T17:54:05+00:00</updated>
+        </entry>
+        <entry>
+          <title>Aviso. Nivel amarillo. Lluvias. Estrecho</title>
+          <summary>Aviso de precipitación acumulada en 12 horas de nivel amarillo de 00:00 07-12-2026 CET (UTC+1) a 11:59 07-12-2026 CET (UTC+1).</summary>
+          <link href="https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/cap/Z_CAP_C_LEMM_20261205175405_AFAZ611104PRP20711.xml"/>
+          <updated>2026-12-05T17:54:05+00:00</updated>
+        </entry>
+      </feed>`;
+    const items = parseFeedXml(aemet);
+    expect(items.map((i) => i.title)).toEqual(["Aviso. Nivel amarillo. Lluvias. Estrecho"]);
+  });
+});

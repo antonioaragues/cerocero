@@ -369,7 +369,7 @@ function renderSideSources(story) {
     ${group("Información propia", story.sources?.propia)}
     ${group("Mismo teletipo", story.sources?.teletipo)}
     ${group("Agregadores", story.sources?.reproducciones)}
-    <p class="side-text side-note">Los medios que reproducen el mismo teletipo, y los agregadores que enlazan a otro medio, cuentan como fuentes, pero no como orígenes independientes.</p>`;
+    <p class="side-text side-note">Los medios que reproducen el mismo teletipo cuentan como un solo origen. Un agregador cuenta como el medio al que enlaza.</p>`;
 }
 
 /** Front page: stories scrolled past count as read for this visit; reaching the end clears the rest. */

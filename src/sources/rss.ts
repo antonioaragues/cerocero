@@ -192,6 +192,21 @@ export function isOutOfScopeUrl(url: string): boolean {
 }
 
 /**
+ * Entries that link to a data file are not documents to read. AEMET's alert feed opens with
+ * «Estado completo de avisos para España», a .tar.gz bundle of every alert: read as news, it
+ * looked like an official nationwide alert, reached «Avisos» and triggered live mode.
+ */
+const DATA_FILE_EXTENSIONS = /\.(?:tar\.gz|tgz|gz|zip|bz2|xz|7z|rar)$/i;
+
+export function isDataFileUrl(url: string): boolean {
+  try {
+    return DATA_FILE_EXTENSIONS.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Lightweight zero-dependency RSS 2.0 + Atom feed parser designed for Cloudflare Workers.
  */
 export function parseFeedXml(xml: string, maxItems = 25): ParsedFeedItem[] {
@@ -204,7 +219,7 @@ export function parseFeedXml(xml: string, maxItems = 25): ParsedFeedItem[] {
   for (const block of blocks.slice(0, maxItems)) {
     const title = stripHtml(extractTag(block, "title"));
     const url = isAtom ? extractAtomLink(block) : stripHtml(extractTag(block, "link"));
-    if (!title || !url) continue;
+    if (!title || !url || isDataFileUrl(url)) continue;
 
     const rawSummary = isAtom
       ? extractTag(block, "summary") || extractTag(block, "content")
