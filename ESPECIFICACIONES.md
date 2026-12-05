@@ -190,6 +190,7 @@ Recogida por RSS, APIs públicas y canales públicos verificados, con una lista 
   - *Nota sobre muros de pago (prototipo):* en medios con muro de pago se ingiere únicamente el contenido público (RSS, titular, entradilla y metadatos `og:*`). Cuando solo exista titular/entradilla sin atribución explícita, se evita sobredimensionar su independencia frente a teletipos.
 - **Fuentes oficiales (nivel A).** BOE (API), La Moncloa (referencias del Consejo de Ministros), Congreso, notas de prensa de ministerios, Poder Judicial, INE, Banco de España, AEMET (API de avisos), DGT, Adif/Renfe, servicios 112.
 - **Internacional.** Comisión Europea, ONU; BBC, The Guardian, Le Monde, DW.
+- **Agregadores de tecnología.** Hacker News (portada, a partir de 100 puntos) y Techmeme. Cada entrada se trata como reproducción (nivel C) del artículo al que enlaza, cuyo medio es su origen: sirven para descubrir, nunca confirman por sí solos. Si el artículo es de un medio del catálogo, entra por el feed de ese medio.
 - **Redes sociales (rol acotado):**
   - *Cuentas oficiales verificadas en Bluesky y canales públicos de Telegram* (112, AEMET, InfoAdif, Policía Nacional, Protección Civil): entran como **nivel A** por su baja latencia ante emergencias.
   - *Cuentas no oficiales (nivel D)*: excluidas de la publicación y verificación; en una fase posterior pueden usarse únicamente como señal de radar temprano para acelerar la consulta a fuentes A/B. X queda fuera del prototipo por el coste de su API.

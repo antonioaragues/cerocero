@@ -368,7 +368,8 @@ function renderSideSources(story) {
     ${group("Oficiales", story.sources?.oficiales)}
     ${group("Información propia", story.sources?.propia)}
     ${group("Mismo teletipo", story.sources?.teletipo)}
-    <p class="side-text side-note">Los medios que reproducen el mismo teletipo cuentan como fuentes, pero no como orígenes independientes.</p>`;
+    ${group("Agregadores", story.sources?.reproducciones)}
+    <p class="side-text side-note">Los medios que reproducen el mismo teletipo, y los agregadores que enlazan a otro medio, cuentan como fuentes, pero no como orígenes independientes.</p>`;
 }
 
 /** Front page: stories scrolled past count as read for this visit; reaching the end clears the rest. */
@@ -846,6 +847,7 @@ function renderStory(story) {
         ${sourcesGroup("Oficiales", story.sources?.oficiales)}
         ${sourcesGroup("Información propia", story.sources?.propia)}
         ${sourcesGroup("Mismo teletipo", story.sources?.teletipo)}
+        ${sourcesGroup("Agregadores", story.sources?.reproducciones)}
       </section>
 
       ${

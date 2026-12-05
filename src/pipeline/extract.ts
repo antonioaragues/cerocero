@@ -14,6 +14,7 @@ import {
 import { verifyLiteralQuote } from "../verification/literal.ts";
 import type { PlannedCluster } from "./cluster.ts";
 import { reconcileEventClaims } from "./reconcile.ts";
+import { isWireOrigin, originLabel } from "../sources/aggregators.ts";
 import { outletOf } from "../sources/catalog.ts";
 
 /** Wire origin keys published first-hand by the agencies in the catalog (keyed by outlet). */
@@ -25,7 +26,8 @@ const AGENCY_OWN_WIRE: Record<string, string> = {
 /**
  * A document carrying a wire signature is a reproduction (level C) unless the source IS that
  * agency: its own dispatch is first-hand reporting (level B). The origin key stays the wire, so
- * outlets reproducing it never count as independent from the agency.
+ * outlets reproducing it never count as independent from the agency. The same holds for an
+ * aggregator's item (origin `source:<outlet>` or `via:<host>`): it reproduces the linked outlet.
  */
 export function isWireReproduction(sourceId: string, detectedOrigin: string | null): boolean {
   if (!detectedOrigin) return false;
@@ -91,9 +93,12 @@ export interface ExtractionDocument {
 
 /** The extraction request for one document (shared with the provider benchmark). */
 export function extractionUserPrompt(topic: string, doc: ExtractionDocument, rawText: string): string {
-  return `Acontecimiento agrupado: ${topic}\nFuente: ${doc.source_name} (tipo ${doc.source_kind}, nivel base ${doc.default_level}${
-    doc.detected_origin ? `, teletipo detectado: ${doc.detected_origin}` : ""
-  })\nURL: ${doc.url}\n\nTexto:\n${rawText.slice(0, 6000)}`;
+  const origin = !doc.detected_origin
+    ? ""
+    : isWireOrigin(doc.detected_origin)
+      ? `, teletipo detectado: ${doc.detected_origin}`
+      : `, agregador que reproduce un artículo de ${originLabel(doc.detected_origin)}`;
+  return `Acontecimiento agrupado: ${topic}\nFuente: ${doc.source_name} (tipo ${doc.source_kind}, nivel base ${doc.default_level}${origin})\nURL: ${doc.url}\n\nTexto:\n${rawText.slice(0, 6000)}`;
 }
 
 /**

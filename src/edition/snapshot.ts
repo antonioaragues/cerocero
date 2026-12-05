@@ -11,6 +11,7 @@ import type {
   SectionSlug,
 } from "../types.ts";
 import type { Database } from "../ports/database.ts";
+import { isWireOrigin, originLabel } from "../sources/aggregators.ts";
 import { SOURCE_CATALOG } from "../sources/catalog.ts";
 import { parseEventSignals } from "../db/repository.ts";
 import { rankEditionEvents, type RankableEvent, type RankedEvent } from "./ranking.ts";
@@ -207,16 +208,21 @@ async function buildStoryView(
   const oficiales: Array<{ name: string; detail: string; url: string }> = [];
   const propia: Array<{ name: string; detail: string; url: string }> = [];
   const teletipo: Array<{ name: string; detail: string; url: string }> = [];
+  const reproducciones: Array<{ name: string; detail: string; url: string }> = [];
   for (const s of sourcesRes.results ?? []) {
+    const isWire = isWireOrigin(s.detected_origin);
     const entry = {
       name: s.name,
-      detail: s.detected_origin
-        ? `Teletipo (${s.detected_origin.replace("wire:", "").toUpperCase()})`
-        : s.title.slice(0, 90),
+      detail: !s.detected_origin
+        ? s.title.slice(0, 90)
+        : isWire
+          ? `Teletipo (${s.detected_origin.replace("wire:", "").toUpperCase()})`
+          : `Enlaza a ${originLabel(s.detected_origin)}`,
       url: s.url,
     };
     if (s.kind === "oficial" || s.kind === "social_oficial") oficiales.push(entry);
-    else if (s.detected_origin) teletipo.push(entry);
+    else if (isWire) teletipo.push(entry);
+    else if (s.detected_origin) reproducciones.push(entry);
     else propia.push(entry);
   }
 
@@ -252,7 +258,7 @@ async function buildStoryView(
     correction,
     claims,
     timeline,
-    sources: { oficiales, propia, teletipo },
+    sources: { oficiales, propia, teletipo, ...(reproducciones.length ? { reproducciones } : {}) },
     related: relatedRes.results ?? [],
   };
 }

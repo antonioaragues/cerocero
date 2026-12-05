@@ -37,7 +37,14 @@ export interface SourceConfig {
   siteUrl: string;
   tier: SourceTier;
   isPaywalled?: boolean;
+  /**
+   * Aggregators (Hacker News, Techmeme) link to another outlet's article. Their items are parsed
+   * with a format of their own and count as reproductions of that outlet (§3.1, level C).
+   */
+  aggregator?: AggregatorFormat;
 }
+
+export type AggregatorFormat = "hackernews" | "techmeme";
 
 export interface ParsedFeedItem {
   url: string;
@@ -207,6 +214,8 @@ export interface EditionStoryView {
     oficiales: Array<{ name: string; detail: string; url: string }>;
     propia: Array<{ name: string; detail: string; url: string }>;
     teletipo: Array<{ name: string; detail: string; url: string }>;
+    /** Aggregators that point to another outlet's article */
+    reproducciones?: Array<{ name: string; detail: string; url: string }>;
   };
   related: Array<{ id: string; headline: string }>;
 }

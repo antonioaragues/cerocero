@@ -502,6 +502,33 @@ export const SOURCE_CATALOG: SourceConfig[] = [
     siteUrl: "https://www.theverge.com",
     tier: "standard",
   },
+  // Aggregators: they discover another outlet's article. Level C (reproduction) and the origin of
+  // the linked outlet, so they never confirm on their own nor count as independent (§3.1).
+  {
+    id: "hackernews",
+    name: "Hacker News",
+    kind: "medio",
+    defaultLevel: "C",
+    sectionHint: "tecnologia",
+    language: "en",
+    // Front page only, with at least 100 points: filters noise, never ranks the front page
+    feedUrl: "https://hnrss.org/frontpage?points=100",
+    siteUrl: "https://news.ycombinator.com",
+    tier: "standard",
+    aggregator: "hackernews",
+  },
+  {
+    id: "techmeme",
+    name: "Techmeme",
+    kind: "medio",
+    defaultLevel: "C",
+    sectionHint: "tecnologia",
+    language: "en",
+    feedUrl: "https://www.techmeme.com/feed.xml",
+    siteUrl: "https://www.techmeme.com",
+    tier: "standard",
+    aggregator: "techmeme",
+  },
 
   // --- Ciencia y salud ---
   {

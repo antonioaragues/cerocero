@@ -1,4 +1,5 @@
 import type { ParsedFeedItem, SourceConfig } from "../types.ts";
+import { parseAggregatorFeed } from "./aggregators.ts";
 import { parseFeedXml } from "./rss.ts";
 
 export interface SourceFetchResult {
@@ -78,7 +79,7 @@ export async function fetchSourceFeed(
       xml += decoder.decode();
     }
 
-    const items = parseFeedXml(xml, 20);
+    const items = source.aggregator ? parseAggregatorFeed(source.aggregator, xml, 20) : parseFeedXml(xml, 20);
     return {
       source,
       status: "modified",

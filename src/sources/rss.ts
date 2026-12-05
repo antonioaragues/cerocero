@@ -130,7 +130,7 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
-function extractTag(block: string, tagName: string): string {
+export function extractTag(block: string, tagName: string): string {
   const escaped = tagName.replace(":", "\\:");
   const re = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i");
   const match = block.match(re);
@@ -156,7 +156,7 @@ function extractImage(block: string): { url?: string; caption?: string } {
   };
 }
 
-function normalizeIsoDate(raw: string): string {
+export function normalizeIsoDate(raw: string): string {
   if (!raw) return new Date().toISOString();
   const parsed = Date.parse(raw);
   return Number.isNaN(parsed) ? new Date().toISOString() : new Date(parsed).toISOString();
