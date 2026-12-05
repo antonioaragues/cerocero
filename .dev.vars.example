@@ -12,3 +12,8 @@ LLM_DRAFTING=openrouter:anthropic/claude-sonnet-5.5, openrouter:google/gemini-3-
 # AI_GATEWAY_OPENROUTER_URL=https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY_ID>/openrouter/v1/chat/completions
 # Optional: protect /api/admin/* endpoints in production
 ADMIN_TOKEN=dev-local-token
+# Scheduler: local hours of the full editions (default 7,15,23 in Europe/Madrid)
+# EDITION_HOURS=7,15,23
+# EDITION_TIMEZONE=Europe/Madrid
+# "1" enables live-mode updates between editions (spends LLM credits)
+# LIVE_UPDATES=0

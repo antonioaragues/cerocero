@@ -2,12 +2,15 @@ import type { Database } from "./database.ts";
 import type { LlmClient } from "./llm.ts";
 import type { BlobStore, KeyValueStore } from "./storage.ts";
 import type { Embeddings, VectorIndex } from "./vectors.ts";
+import type { ScheduleConfig } from "../schedule.ts";
 
 export interface AppConfig {
   /** "development" enables the demo edition and local-only admin actions */
   environment: string;
   /** Protects /api/admin/*; without it admin is only open in development */
   adminToken?: string;
+  /** Edition hours and live updates for the scheduler tick; DEFAULT_SCHEDULE when absent */
+  schedule?: ScheduleConfig;
 }
 
 /**

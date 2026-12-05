@@ -20,9 +20,10 @@ Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, 
 Calendario del cron, que se ejecuta cada 3 minutos (`src/schedule.ts`):
 
 - **Siempre:** radar sin LLM sobre las fuentes rápidas (agencias, AEMET, La Moncloa, RTVE, SER, BBC).
-- **A las :00 y :30:** edición completa con todas las fuentes.
-- **A las :15 y :45:** refresco con los documentos recientes del radar.
-- **Resto de pasadas:** si hay un acontecimiento «en vivo», actualización focalizada. El modo en vivo se apaga solo tras unos 75 minutos sin novedades.
+- **A las horas de `EDITION_HOURS`:** edición completa con todas las fuentes. Por defecto a las 7, 15 y 23 h en `EDITION_TIMEZONE` (`Europe/Madrid`); de madrugada no hay ediciones.
+- **Resto de pasadas, solo con `LIVE_UPDATES=1`:** si hay un acontecimiento «en vivo», actualización focalizada. El modo en vivo se apaga solo tras unos 75 minutos sin novedades. Está desactivado por defecto porque cada actualización gasta llamadas al modelo.
+
+Por ejemplo, `EDITION_HOURS=7,11,15,19,23` hace una edición cada 4 horas.
 
 La portada abierta comprueba cada 2 minutos si hay edición nueva (`ETag` / 304). Si el lector está arriba la aplica sola; si está leyendo, muestra un aviso discreto.
 
@@ -129,13 +130,13 @@ CLOUDFLARE_ENABLE_CRON=1 npm run deploy
 CLOUDFLARE_USE_R2=1 npm run deploy
 ```
 
-La primera edición se publica en la siguiente media hora. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
+La primera edición se publica a la siguiente hora de `EDITION_HOURS`. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://cerocero.org/api/admin/run-edition
 ```
 
-Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, unas 15 a 40 extracciones y conciliaciones con el modelo rápido, y entre 5 y 16 redacciones con el modelo de calidad.
+Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, extracciones y conciliaciones con el modelo rápido (como máximo 26 grupos de 4 documentos, unas 100 extracciones) y hasta 24 redacciones con el modelo de calidad. Con varias horas entre ediciones, lo normal es llegar a esos topes.
 
 ## Despliegue fuera de Cloudflare (Node o Docker)
 

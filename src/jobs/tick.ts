@@ -10,7 +10,7 @@ import {
 } from "../db/repository.ts";
 import { ingestSources } from "../pipeline/ingest.ts";
 import { pruneOldLlmCalls } from "../llm/usage.ts";
-import { planScheduledAction, jobInstanceId } from "../schedule.ts";
+import { planScheduledAction, jobInstanceId, DEFAULT_SCHEDULE } from "../schedule.ts";
 
 export interface RadarTickResult {
   radarSourcesChecked: number;
@@ -42,25 +42,22 @@ export async function runFastRadarTick(ctx: AppContext): Promise<RadarTickResult
 
 /**
  * One scheduler tick (every 3 minutes): zero-LLM radar, then at most one background job according
- * to the 3-speed plan (§7). Job IDs are derived from the tick time, so a retried tick is a no-op.
+ * to the configured plan (§7, see planScheduledAction). Job IDs are derived from the tick time, so
+ * a retried tick is a no-op.
  */
 export async function runSchedulerTick(ctx: AppContext, jobs: JobScheduler, scheduledAt: Date, cron = "manual") {
   const radar = await runFastRadarTick(ctx);
   const liveEvents = await getActiveLiveEvents(ctx.db);
-  const action = planScheduledAction(scheduledAt, liveEvents.length > 0);
+  const action = planScheduledAction(scheduledAt, liveEvents.length > 0, ctx.config.schedule ?? DEFAULT_SCHEDULE);
   const startedAt = scheduledAt.toISOString();
 
   let job: { id: string; started: boolean } | null = null;
   if (action === "edition") {
     job = await jobs.start("edition", { trigger: "cron", startedAt }, jobInstanceId("edition", scheduledAt));
-  } else if (action === "refresh" || action === "live") {
+  } else if (action === "live") {
     job = await jobs.start(
       "refresh",
-      {
-        eventIds: liveEvents.map((e) => e.id),
-        reason: action === "live" ? "live_mode" : "mid_edition_refresh",
-        startedAt,
-      },
+      { eventIds: liveEvents.map((e) => e.id), reason: "live_mode", startedAt },
       jobInstanceId(action, scheduledAt)
     );
   }

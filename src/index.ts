@@ -22,7 +22,7 @@ export default {
     return response ?? env.ASSETS.fetch(request);
   },
 
-  /** 3-speed dispatcher (§7), see planScheduledAction. */
+  /** Scheduler tick (§7): radar every 3 minutes, editions at EDITION_HOURS, see planScheduledAction. */
   async scheduled(controller: ScheduledController, env: Env, execution: ExecutionContext): Promise<void> {
     execution.waitUntil(
       runSchedulerTick(

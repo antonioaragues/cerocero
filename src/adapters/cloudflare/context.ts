@@ -2,6 +2,7 @@ import type { AppContext } from "../../ports/context.ts";
 import type { BlobStore, KeyValueStore } from "../../ports/storage.ts";
 import type { Embeddings, VectorIndex } from "../../ports/vectors.ts";
 import { createLlmClientFromVars } from "../llm/config.ts";
+import { scheduleFromVars } from "../../schedule.ts";
 import { llmCallRecorder } from "../../llm/usage.ts";
 import type { Env } from "./env.ts";
 
@@ -76,6 +77,7 @@ export function createCloudflareContext(env: Env): AppContext {
     config: {
       environment: env.ENVIRONMENT ?? "development",
       adminToken: env.ADMIN_TOKEN,
+      schedule: scheduleFromVars(env),
     },
     // D1 already has the shape of the Database port
     db: env.DB,

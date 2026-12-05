@@ -29,8 +29,8 @@ export default defineConfig(({ mode }) => ({
       },
     },
 
-    // 3-speed Cron dispatcher (§7): runs every 3 min for zero-LLM radar & live checks,
-    // launching full EditionWorkflow on :00 and :30.
+    // Scheduler (§7): runs every 3 min for the zero-LLM radar, launching the full EditionWorkflow
+    // at EDITION_HOURS (default 7, 15 and 23 h Europe/Madrid) and live updates if LIVE_UPDATES=1.
     // Paused in production unless CLOUDFLARE_ENABLE_CRON=1: on Workers Free the pipeline cannot run
     // (50 subrequests / 10 ms CPU per Workflow step), so the cron would only fail every 3 minutes.
     // An empty list removes the schedule from the deployed Worker.

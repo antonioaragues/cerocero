@@ -1,8 +1,9 @@
 import type { EditionJobParams, RefreshJobParams } from "../../types.ts";
 import type { LlmVars } from "../llm/config.ts";
+import type { ScheduleVars } from "../../schedule.ts";
 
 /** Cloudflare Worker bindings. Only the Cloudflare adapter layer sees this type. */
-export interface Env extends LlmVars {
+export interface Env extends LlmVars, ScheduleVars {
   ASSETS: Fetcher;
   DB: D1Database;
   /** Optional: without R2 the original texts are kept in D1 (documents.raw_text) for a week */
