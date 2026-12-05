@@ -7,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f9f9f7",
-  "theme_color": "#121413",
+  "background_color": "#fbfbf8",
+  "theme_color": "#fbfbf8",
   "lang": "es-ES",
   "categories": ["news"],
   "icons": [

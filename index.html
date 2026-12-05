@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f9f9f7" />
+  <meta name="theme-color" content="#fbfbf8" />
   <meta
     name="description"
     content="Portada finita de actualidad en español: hechos confirmados, declaraciones atribuidas y cuestiones abiertas, con cada afirmación enlazada a su fuente."
@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="/styles.css" />
@@ -26,27 +26,31 @@
   <a class="skip-link" href="#app-root">Saltar al contenido</a>
 
   <header class="site-header" id="site-header">
-    <div class="shell header-row">
-      <a href="#" class="brand" aria-label="cerocero, ir al inicio">cerocero</a>
+    <div class="header-grid">
+      <a href="#" class="brand" aria-label="cerocero, ir al inicio"><span class="brand-word">cerocero</span></a>
+      <nav class="chips" aria-label="Secciones" id="section-chips">
+        <a class="chip" href="#" data-section="Portada">Lo importante</a>
+        <a class="chip" href="#seccion/nacional" data-section="Nacional">Nacional</a>
+        <a class="chip" href="#seccion/internacional" data-section="Internacional">Internacional</a>
+        <a class="chip" href="#seccion/economia" data-section="Economía">Economía</a>
+        <a class="chip" href="#seccion/tecnologia" data-section="Tecnología">Tecnología</a>
+        <a class="chip" href="#seccion/ciencia" data-section="Ciencia">Ciencia</a>
+        <a class="chip" href="#seccion/cultura" data-section="Cultura">Cultura</a>
+        <a class="chip" href="#dia" data-section="Día">Todo el día</a>
+      </nav>
       <div class="header-meta">
-        <span class="tabular" id="edition-freshness" aria-live="polite">Cargando edición…</span>
+        <a class="pending tabular" id="pending-count" href="#" hidden></a>
         <a class="header-link" href="#como-se-elabora">Cómo se elabora</a>
       </div>
     </div>
-    <nav class="shell chips" aria-label="Secciones" id="section-chips">
-      <a class="chip" href="#" data-section="Portada">Lo importante</a>
-      <a class="chip" href="#seccion/nacional" data-section="Nacional">Nacional</a>
-      <a class="chip" href="#seccion/internacional" data-section="Internacional">Internacional</a>
-      <a class="chip" href="#seccion/economia" data-section="Economía">Economía</a>
-      <a class="chip" href="#seccion/tecnologia" data-section="Tecnología">Tecnología</a>
-      <a class="chip" href="#seccion/ciencia" data-section="Ciencia">Ciencia</a>
-      <a class="chip" href="#seccion/cultura" data-section="Cultura">Cultura</a>
-      <a class="chip" href="#dia" data-section="Día">Todo el día</a>
-    </nav>
     <div class="update-bar" id="edition-update-bar" role="status" aria-live="polite" hidden></div>
   </header>
 
-  <main id="app-root" class="shell" tabindex="-1"></main>
+  <div class="layout">
+    <aside class="rail" id="reading-rail" aria-label="Índice de Lo importante"></aside>
+    <main id="app-root" class="shell" tabindex="-1"></main>
+    <aside class="side" id="side-notes" aria-label="Notas de la edición"></aside>
+  </div>
 
   <script src="/app.js" type="module"></script>
 </body>

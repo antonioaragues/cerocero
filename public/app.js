@@ -1,5 +1,5 @@
 /**
- * cerocero · Briefing
+ * cerocero · Briefing, identidad «Literal + Al día»
  *
  * List policy (ESPECIFICACIONES §4.1):
  * - «Lo importante»: the edition's front list, ordered by importance (computed server-side with
@@ -7,6 +7,9 @@
  *   since sink into a folded «Ya leídas» group; if they change, they come back with «Actualizado».
  * - «El resto del día»: every other story with news in the last 24 h, newest first.
  * - The reader's memory (last visit, stories read) lives only in this device (localStorage).
+ * - Pending counter: stories of «Lo importante» not yet read in this visit. A story counts as read
+ *   once opened, or once the reader scrolls past it; reaching «Estás al día» clears the rest.
+ *   Scrolling past is kept only for this visit: «Ya leídas» still means opened (§4.1).
  */
 
 const VISIT_KEY = "portada:lastVisitIso";
@@ -44,11 +47,17 @@ const state = {
   previousVisitIso: null,
   /** Read marks as they were when this session started: lists never reshuffle while reading */
   seenAtStart: {},
+  /** Front stories scrolled past in this visit (not persisted) */
+  glanced: new Set(),
+  /** The reader has scrolled the front page at least once since it was rendered */
+  frontScrolled: false,
 };
 
 const appRoot = document.getElementById("app-root");
 const headerEl = document.getElementById("site-header");
-const freshnessEl = document.getElementById("edition-freshness");
+const pendingEl = document.getElementById("pending-count");
+const railEl = document.getElementById("reading-rail");
+const sideEl = document.getElementById("side-notes");
 const updateBarEl = document.getElementById("edition-update-bar");
 const chips = [...document.querySelectorAll(".chip")];
 
@@ -143,6 +152,14 @@ function isReadUnchanged(story) {
   return Number.isNaN(updated) || Date.parse(seen) >= updated;
 }
 
+/** Opened after its latest change (in this visit or an earlier one). */
+function isUpToDate(story) {
+  const seen = readSeenMap()[story.id];
+  if (!seen) return false;
+  const updated = Date.parse(story.updatedAtIso || "");
+  return Number.isNaN(updated) || Date.parse(seen) >= updated;
+}
+
 /** Read at any moment (including this session): shown quieter, never moved. */
 function isReadNow(story) {
   return Boolean(readSeenMap()[story.id]);
@@ -213,14 +230,22 @@ async function fetchStory(id) {
    Header
    -------------------------------------------------------------------------- */
 
-function renderHeader() {
+function freshnessText() {
   const d = state.data;
-  if (d && freshnessEl) {
-    const parts = [`Edición ${d.editionTime}`, ago(d.publishedAtIso)];
-    if (d.isDemoData) parts.push("datos de demostración");
-    if (state.offline) parts.push("sin conexión");
-    freshnessEl.textContent = parts.filter(Boolean).join(" · ");
-  }
+  if (!d) return "";
+  const parts = [`Edición de las ${d.editionTime}`, ago(d.publishedAtIso)];
+  if (d.isDemoData) parts.push("datos de demostración");
+  if (state.offline) parts.push("sin conexión");
+  return parts.filter(Boolean).join(" · ");
+}
+
+function setFreshness(text) {
+  for (const el of document.querySelectorAll("[data-freshness]")) el.textContent = text;
+}
+
+function renderHeader() {
+  if (state.data) setFreshness(freshnessText());
+  renderReading();
 
   const r = state.route;
   const story = r.view === "story" ? storyById(r.storyId) : null;
@@ -231,6 +256,131 @@ function renderHeader() {
     chip.dataset.context = String(Boolean(story && chip.dataset.section === story.section));
     if (isCurrent) chip.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
+}
+
+/* --------------------------------------------------------------------------
+   Reading progress: pending counter, reading index (left margin), notes (right margin)
+   -------------------------------------------------------------------------- */
+
+/** «Lo importante» stories shown in the main list (read-and-unchanged ones are folded away). */
+function frontFresh() {
+  return state.data ? splitRead(frontStories()).fresh : [];
+}
+
+function isDoneThisVisit(story) {
+  return state.glanced.has(story.id) || isUpToDate(story);
+}
+
+function pendingFront() {
+  return frontFresh().filter((s) => !isDoneThisVisit(s));
+}
+
+function renderReading() {
+  if (!state.data) {
+    pendingEl.hidden = true;
+    railEl.innerHTML = "";
+    return;
+  }
+  const fresh = frontFresh();
+  const pending = pendingFront();
+  const n = pending.length;
+
+  pendingEl.hidden = false;
+  pendingEl.textContent = n === 0 ? "Al día" : plural(n, "pendiente", "pendientes");
+  pendingEl.classList.toggle("is-zero", n === 0);
+  pendingEl.setAttribute(
+    "aria-label",
+    n === 0 ? "Estás al día en Lo importante" : `${plural(n, "historia", "historias")} de Lo importante por leer`
+  );
+
+  const r = state.route;
+  const currentId =
+    r.view === "story" ? r.storyId : r.view === "list" && r.list === "Portada" ? pending[0]?.id : null;
+  const foldedCount = frontStories().length - fresh.length;
+  railEl.innerHTML = fresh.length
+    ? `
+      <p class="rail-title"><a href="#">Lo importante</a></p>
+      <ol class="rail-list">${fresh
+        .map((s) => {
+          const cls = [isDoneThisVisit(s) ? "is-read" : "", s.id === currentId ? "is-current" : ""].filter(Boolean).join(" ");
+          return `<li${cls ? ` class="${cls}"` : ""}><a href="${storyHref(s.id)}"${
+            s.id === currentId && r.view === "story" ? ' aria-current="page"' : ""
+          }><span class="rail-dot" aria-hidden="true"></span><span class="rail-text">${esc(s.headline)}</span></a></li>`;
+        })
+        .join("")}</ol>
+      <p class="rail-foot tabular">${n === 0 ? "Estás al día" : `${n} por leer`}${
+        foldedCount ? ` · ${plural(foldedCount, "ya leída", "ya leídas")}` : ""
+      }</p>`
+    : "";
+}
+
+function renderSideDefault() {
+  const d = state.data;
+  if (!d) {
+    sideEl.innerHTML = "";
+    return;
+  }
+  sideEl.innerHTML = `
+    <p class="side-title">Edición</p>
+    <p class="side-text"><span data-freshness>${esc(freshnessText())}</span>. ${plural(d.totalSources, "fuente consultada", "fuentes consultadas")}; se actualiza sola.</p>
+    <p class="side-title">Cómo leer cerocero</p>
+    <p class="side-text"><mark class="side-mark">Lo subrayado</mark> es el fragmento literal del documento original, enlazado a su fuente.</p>
+    <ul class="side-legend">
+      <li style="--state: var(--state-confirmed)">Confirmado: lo documentan fuentes independientes</li>
+      <li style="--state: var(--state-attributed)">Según: lo afirma alguien, atribuido</li>
+      <li style="--state: var(--state-disputed)">En disputa: las fuentes discrepan</li>
+      <li style="--state: var(--state-open)">Abierto: nadie lo ha documentado aún</li>
+    </ul>
+    <p class="side-text"><a href="#como-se-elabora">Cómo se elabora</a></p>`;
+}
+
+function renderSideSources(story) {
+  const group = (title, items) =>
+    items?.length
+      ? `<p class="side-sub">${esc(title)}</p><ul class="side-sources">${items
+          .map(
+            (s) =>
+              `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>${
+                s.detail ? `<span class="note">${esc(s.detail)}</span>` : ""
+              }</li>`
+          )
+          .join("")}</ul>`
+      : "";
+  sideEl.innerHTML = `
+    <p class="side-title tabular">${plural(story.sourcesCount, "fuente", "fuentes")} · ${plural(
+      story.independentOrigins,
+      "origen independiente",
+      "orígenes independientes"
+    )}</p>
+    ${group("Oficiales", story.sources?.oficiales)}
+    ${group("Información propia", story.sources?.propia)}
+    ${group("Mismo teletipo", story.sources?.teletipo)}
+    <p class="side-text side-note">Los medios que reproducen el mismo teletipo cuentan como fuentes, pero no como orígenes independientes.</p>`;
+}
+
+/** Front page: stories scrolled past count as read for this visit; reaching the end clears the rest. */
+function trackFrontReading() {
+  const r = state.route;
+  if (!state.data || r.view !== "list" || r.list !== "Portada") return;
+  const line = window.innerHeight * 0.35;
+  let changed = false;
+  for (const el of appRoot.querySelectorAll(".brief > .brief-item[data-id]")) {
+    const id = el.dataset.id;
+    if (!state.glanced.has(id) && el.getBoundingClientRect().bottom < line) {
+      state.glanced.add(id);
+      changed = true;
+    }
+  }
+  const end = document.getElementById("front-end");
+  if (state.frontScrolled && end && end.getBoundingClientRect().top < window.innerHeight - 40) {
+    for (const s of frontFresh()) {
+      if (!state.glanced.has(s.id)) {
+        state.glanced.add(s.id);
+        changed = true;
+      }
+    }
+  }
+  if (changed) renderReading();
 }
 
 /* --------------------------------------------------------------------------
@@ -275,7 +425,7 @@ function verificationLine(story) {
 function briefItem(story, { lead = false, withSection = true } = {}) {
   const read = isReadNow(story);
   return `
-    <li class="brief-item${lead ? " is-lead" : ""}${read ? " is-read" : ""}">
+    <li class="brief-item${lead ? " is-lead" : ""}${read ? " is-read" : ""}" data-id="${esc(story.id)}">
       <a class="brief-link" href="${storyHref(story.id)}">
         <div class="brief-body">
           ${kicker(story, { withSection })}
@@ -387,14 +537,17 @@ function renderFront() {
   }
   const list = renderBriefList(stories, { leadFirst: true, withSection: true });
   const dayItems = d.day || [];
+  state.frontScrolled = false;
   appRoot.innerHTML = `
+    <p class="edition-line" data-freshness>${esc(freshnessText())}</p>
     ${catchupSentence(stories)}
     ${renderAlerts()}
     <h2 class="list-title"><span>Lo importante</span><span class="tabular">${plural(stories.length, "historia", "historias")}</span></h2>
     ${list.html}
-    <footer class="end">
-      <p>Estás al día</p>
-      <small>Edición de las ${esc(d.editionTime)} · ${d.totalSources} fuentes · se actualiza sola · <a href="#como-se-elabora">Cómo se elabora</a></small>
+    <footer class="end" id="front-end">
+      <span class="end-zero tabular" aria-hidden="true">«0»</span>
+      <p><span class="sr-only">Cero </span>pendientes</p>
+      <small>Estás al día. <span>Edición de las ${esc(d.editionTime)} · ${d.totalSources} fuentes · se actualiza sola ·</span> <a href="#como-se-elabora">Cómo se elabora</a></small>
     </footer>
     ${renderDayBlock(dayItems, {
       title: "El resto del día",
@@ -447,8 +600,12 @@ function claimGroup(title, key, items) {
             (c) => `
             <li class="claim">
               <p>${esc(c.text)}</p>
-              <div class="claim-proof"><a href="${esc(c.proofUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.proofLabel)}</a></div>
-              ${c.quote ? `<details><summary>Ver fragmento verificado</summary><blockquote>«${esc(c.quote)}»</blockquote></details>` : ""}
+              ${c.quote ? `<blockquote><mark>«${esc(c.quote)}»</mark></blockquote>` : ""}
+              <div class="claim-proof">${
+                c.proofUrl
+                  ? `<a href="${esc(c.proofUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.proofLabel)}</a>`
+                  : `<span>${esc(c.proofLabel)}</span>`
+              }</div>
             </li>`
           )
           .join("")}
@@ -499,6 +656,7 @@ function renderStory(story) {
     Boolean(story.storyUpdateSinceVisit) &&
     Date.parse(story.updatedAtIso || "") > Date.parse(seenBefore);
   markStorySeen(story.id);
+  renderSideSources(story);
 
   const { html: pagerHtml, position } = pager(story.id);
   const backLabel = LIST_LABELS[state.listContext.list] || state.listContext.list;
@@ -595,6 +753,7 @@ async function showStory(id) {
     return;
   }
   appRoot.innerHTML = `<div class="empty"><small>Cargando la historia…</small></div>`;
+  sideEl.innerHTML = "";
   const fetched = await fetchStory(id).catch(() => null);
   // The reader may have navigated away while it loaded
   if (state.route.view !== "story" || state.route.storyId !== id) return;
@@ -654,6 +813,7 @@ function parseRoute(hash) {
 function render({ restoreScroll = false } = {}) {
   if (!state.data) return;
   const r = state.route;
+  if (r.view !== "story") renderSideDefault();
   if (r.view === "story") {
     showStory(r.storyId);
   } else if (r.view === "method") {
@@ -702,10 +862,18 @@ document.addEventListener("click", (event) => {
   }
 });
 
+let readingFrame = 0;
 window.addEventListener(
   "scroll",
   () => {
     headerEl.classList.toggle("is-scrolled", window.scrollY > 8);
+    if (window.scrollY > 0) state.frontScrolled = true;
+    if (!readingFrame) {
+      readingFrame = requestAnimationFrame(() => {
+        readingFrame = 0;
+        trackFrontReading();
+      });
+    }
   },
   { passive: true }
 );
@@ -800,7 +968,9 @@ function renderLoadError(noEditionYet) {
           : "Comprueba tu conexión e inténtalo de nuevo en unos minutos."
       }</small>
     </div>`;
-  if (freshnessEl) freshnessEl.textContent = noEditionYet ? "Preparando la primera edición" : "Sin conexión";
+  setFreshness(noEditionYet ? "Preparando la primera edición" : "Sin conexión");
+  renderReading();
+  sideEl.innerHTML = "";
 }
 
 let visitContextComputed = false;
