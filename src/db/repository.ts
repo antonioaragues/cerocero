@@ -1306,8 +1306,15 @@ export function splitEditionForPublication(snapshot: EditionSnapshot): {
   };
 }
 
+/** Disputed and open questions shown per section; text only, quotes stay in the full story. */
+const OPEN_QUESTIONS_PER_STORY = 3;
+
 /** What a list needs from a story; the rest (claims, quotes, timeline, sources) loads on open. */
 export function toLightStory(story: EditionStoryView): EditionStoryView {
+  const openQuestions = [
+    ...story.claims.enDisputa.map((c) => ({ state: "en-disputa" as const, text: c.text })),
+    ...story.claims.abierto.map((c) => ({ state: "abierto" as const, text: c.text })),
+  ].slice(0, OPEN_QUESTIONS_PER_STORY);
   return {
     ...story,
     isPartial: true,
@@ -1317,6 +1324,7 @@ export function toLightStory(story: EditionStoryView): EditionStoryView {
       enDisputa: story.claims.enDisputa.length,
       abierto: story.claims.abierto.length,
     },
+    openQuestions,
     timelineCount: story.timeline.length,
     body: [],
     claims: { confirmado: [], segun: [], enDisputa: [], abierto: [] },

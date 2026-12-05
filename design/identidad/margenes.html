@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>cerocero · Márgenes de escritorio, 3 variantes</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./identidad.css" />
+  <link rel="stylesheet" href="./margenes.css" />
+</head>
+<body>
+  <header class="doc-header">
+    <div class="doc-shell">
+      <h1>Márgenes de escritorio · 3 variantes</h1>
+      <p>Hoy, a partir de 1200 px, el índice de «Lo importante» y la leyenda «Cómo leer cerocero» se ven siempre. Estas variantes los muestran solo cuando aportan. Cada una enseña la portada y una ficha; usa el selector para ver la diferencia entre la primera visita y una visita habitual.</p>
+      <div class="mg-controls">
+        <div class="mg-toggle" role="radiogroup" aria-label="Simular visita">
+          <button type="button" role="radio" aria-checked="true" data-visit="first">Primera visita</button>
+          <button type="button" role="radio" aria-checked="false" data-visit="regular">Visita habitual</button>
+        </div>
+        <nav class="doc-nav mg-nav" aria-label="Variantes" id="mg-nav"></nav>
+      </div>
+    </div>
+  </header>
+
+  <main id="mg-variants"></main>
+
+  <footer class="doc-footer doc-shell">
+    <p>Prototipo. Los textos de las noticias son de ejemplo.</p>
+  </footer>
+
+  <script src="./margenes.js" type="module"></script>
+</body>
+</html>

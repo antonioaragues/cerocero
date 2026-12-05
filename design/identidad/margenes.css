@@ -1,0 +1,195 @@
+/* cerocero · Márgenes de escritorio: piezas propias de las variantes (el resto viene de identidad.css). */
+
+.mg-controls {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  padding: 0.6rem 0;
+  background: var(--doc-bg);
+}
+
+.mg-controls .doc-nav { position: static; margin: 0; }
+
+.mg-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--doc-rule);
+}
+
+.mg-toggle button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  background: none;
+  font: 500 0.875rem var(--doc-font);
+  color: var(--doc-muted);
+  cursor: pointer;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.mg-toggle button[aria-checked="true"] { background: var(--doc-ink); color: #fff; }
+
+.mg-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 2rem;
+  align-items: start;
+}
+
+.mg-variant .dk-figure { margin-top: 2rem; }
+.mg-variant .dk-screen { height: 640px; }
+
+/* ---------- A · Legend shown once, dismissible ---------- */
+
+.mg-legend {
+  position: relative;
+  padding: 1rem 1rem 0.9rem;
+  border-radius: 10px;
+  background: var(--paper-sunk, #f2f1ea);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  animation: mg-in 260ms var(--ease);
+}
+
+.mg-legend .dk-legend { margin-bottom: 0.75rem; }
+
+.mg-close {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.45rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.mg-close:hover { background: rgb(0 0 0 / 0.06); color: var(--ink); }
+
+.mg-legend-foot { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- B · Dots rail that unfolds on hover / focus ---------- */
+
+.mg-dots {
+  position: relative;
+  width: max-content;
+  padding: 0.25rem 0.5rem 0.5rem 0;
+  outline: none;
+}
+
+.mg-dots-list { display: grid; gap: 0.15rem; }
+.mg-dots-list li { padding: 0.3rem 0; }
+
+.mg-dot-label {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: max-width 240ms var(--ease), opacity 180ms var(--ease);
+}
+
+.mg-dots-foot { margin: 0.5rem 0 0; font-size: 13px; color: var(--muted); }
+
+.mg-dots:hover,
+.mg-dots:focus-within,
+.mg-dots:focus-visible {
+  z-index: 3;
+  width: 15rem;
+  padding: 0.75rem 1rem 0.9rem 0.75rem;
+  margin: -0.75rem 0 0 -0.75rem;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--rule), 0 12px 28px rgb(16 23 42 / 0.12);
+}
+
+.mg-dots:hover .mg-dot-label,
+.mg-dots:focus-within .mg-dot-label,
+.mg-dots:focus-visible .mg-dot-label {
+  max-width: 13rem;
+  white-space: normal;
+  opacity: 1;
+}
+
+.mg-dots:hover .mg-dots-foot::after,
+.mg-dots:focus-visible .mg-dots-foot::after { content: " por leer"; }
+
+.mg-help summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mg-help summary::-webkit-details-marker { display: none; }
+.mg-help[open] summary { color: var(--ink); text-decoration: none; font-weight: 600; }
+.mg-help-body { margin-top: 0.6rem; animation: mg-in 220ms var(--ease); }
+.mg-help-body .dk-aside-text { margin-bottom: 0.8rem; }
+
+/* ---------- C · Rail revealed on scroll, legend in context ---------- */
+
+.mg-reveal { transition: opacity 260ms var(--ease), transform 260ms var(--ease); }
+.mg-reveal.is-hidden { opacity: 0; transform: translateY(-6px); pointer-events: none; }
+
+.mg-context {
+  position: relative;
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.45;
+  animation: mg-in 260ms var(--ease);
+}
+
+.mg-context::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 1.25rem;
+  width: 12px;
+  height: 12px;
+  background: var(--ink);
+  transform: rotate(45deg);
+}
+
+.mg-context p { margin: 0; }
+.mg-context strong { color: var(--marker); }
+
+.mg-context button {
+  margin-top: 0.5rem;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: 600 13px var(--text);
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@keyframes mg-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 1100px) {
+  .mg-intro { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-legend, .mg-help-body, .mg-context { animation: none; }
+  .mg-reveal, .mg-dot-label { transition: none; }
+}

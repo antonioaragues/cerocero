@@ -50,4 +50,31 @@ describe("splitEditionForPublication", () => {
     expect(edition.featured[0]?.isPartial).toBe(true);
     expect(stories.every((s) => !s.isPartial)).toBe(true);
   });
+
+  it("keeps disputed and open questions (text only, at most 3) in the light story", () => {
+    const full = story("q");
+    const claim = (text: string) => ({ text, proofLabel: "Fuente", proofUrl: "https://example.org", quote: "cita" });
+    full.claims.enDisputa = [claim("¿Basta el presupuesto?")];
+    full.claims.abierto = [claim("¿Cuándo?"), claim("¿Dónde?"), claim("¿Quién?")];
+    const snapshot: EditionSnapshot = {
+      editionId: "ed-2",
+      publishedAtIso: "2026-11-27T10:00:00Z",
+      editionTime: "11:00",
+      editionDate: "Viernes",
+      totalSources: 51,
+      sinceLastVisit: { recentLabel: "", recentChanges: [], longGapLabel: "", longGapSummary: "" },
+      alerts: [],
+      featured: [full],
+      compact: [],
+      storiesById: { q: full },
+    };
+
+    const light = splitEditionForPublication(snapshot).edition.storiesById?.q;
+    expect(light?.openQuestions).toEqual([
+      { state: "en-disputa", text: "¿Basta el presupuesto?" },
+      { state: "abierto", text: "¿Cuándo?" },
+      { state: "abierto", text: "¿Dónde?" },
+    ]);
+    expect(light?.claims.abierto).toEqual([]);
+  });
 });

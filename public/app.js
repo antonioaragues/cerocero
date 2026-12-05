@@ -51,6 +51,8 @@ const state = {
   glanced: new Set(),
   /** The reader has scrolled the front page at least once since it was rendered */
   frontScrolled: false,
+  /** «Cómo leer cerocero» closed during this first visit */
+  legendDismissed: false,
 };
 
 const appRoot = document.getElementById("app-root");
@@ -293,45 +295,56 @@ function renderReading() {
     n === 0 ? "Estás al día en Lo importante" : `${plural(n, "historia", "historias")} de Lo importante por leer`
   );
 
+  // The countdown belongs to «Lo importante»: on its list and on stories opened from it.
+  // Elsewhere the left margin stays empty (or, in sections, the page uses the full width).
   const r = state.route;
-  const currentId =
-    r.view === "story" ? r.storyId : r.view === "list" && r.list === "Portada" ? pending[0]?.id : null;
-  const foldedCount = frontStories().length - fresh.length;
-  railEl.innerHTML = fresh.length
-    ? `
-      <p class="rail-title"><a href="#">Lo importante</a></p>
-      <ol class="rail-list">${fresh
-        .map((s) => {
-          const cls = [isDoneThisVisit(s) ? "is-read" : "", s.id === currentId ? "is-current" : ""].filter(Boolean).join(" ");
-          return `<li${cls ? ` class="${cls}"` : ""}><a href="${storyHref(s.id)}"${
-            s.id === currentId && r.view === "story" ? ' aria-current="page"' : ""
-          }><span class="rail-dot" aria-hidden="true"></span><span class="rail-text">${esc(s.headline)}</span></a></li>`;
-        })
-        .join("")}</ol>
-      <p class="rail-foot tabular">${n === 0 ? "Estás al día" : `${n} por leer`}${
-        foldedCount ? ` · ${plural(foldedCount, "ya leída", "ya leídas")}` : ""
-      }</p>`
-    : "";
-}
-
-function renderSideDefault() {
-  const d = state.data;
-  if (!d) {
-    sideEl.innerHTML = "";
+  const inFront =
+    (r.view === "list" && r.list === "Portada") ||
+    (r.view === "story" && state.listContext.list === "Portada" && fresh.some((s) => s.id === r.storyId));
+  document.body.dataset.countdown = String(inFront && fresh.length > 0);
+  if (!inFront || !fresh.length) {
+    railEl.innerHTML = "";
     return;
   }
-  sideEl.innerHTML = `
-    <p class="side-title">Edición</p>
-    <p class="side-text"><span data-freshness>${esc(freshnessText())}</span>. ${plural(d.totalSources, "fuente consultada", "fuentes consultadas")}; se actualiza sola.</p>
-    <p class="side-title">Cómo leer cerocero</p>
-    <p class="side-text"><mark class="side-mark">Lo subrayado</mark> es el fragmento literal del documento original, enlazado a su fuente.</p>
-    <ul class="side-legend">
-      <li style="--state: var(--state-confirmed)">Confirmado: lo documentan fuentes independientes</li>
-      <li style="--state: var(--state-attributed)">Según: lo afirma alguien, atribuido</li>
-      <li style="--state: var(--state-disputed)">En disputa: las fuentes discrepan</li>
-      <li style="--state: var(--state-open)">Abierto: nadie lo ha documentado aún</li>
-    </ul>
-    <p class="side-text"><a href="#como-se-elabora">Cómo se elabora</a></p>`;
+  let next = null;
+  if (r.view === "story") {
+    const idx = fresh.findIndex((s) => s.id === r.storyId);
+    next = fresh.slice(idx + 1).find((s) => !isDoneThisVisit(s)) || pending.find((s) => s.id !== r.storyId) || null;
+  }
+  railEl.innerHTML = `
+    <div class="countdown">
+      <a class="countdown-n tabular" href="#" aria-label="${
+        n === 0 ? "Estás al día en Lo importante" : `${plural(n, "historia", "historias")} de Lo importante por leer`
+      }">«${n}»</a>
+      <span class="countdown-label">${n === 0 ? "Estás al día" : `${n === 1 ? "pendiente" : "pendientes"} en Lo importante`}</span>
+      ${
+        next
+          ? `<a class="countdown-next" href="${storyHref(next.id)}"><small>Siguiente</small>${esc(next.headline)}</a>`
+          : ""
+      }
+    </div>`;
+}
+
+/** Right margin outside a story: «Cómo leer cerocero» only on the front page of a first visit, until closed. */
+function renderSideDefault() {
+  const r = state.route;
+  const show =
+    state.data && state.visitMode === "first" && !state.legendDismissed && r.view === "list" && r.list === "Portada";
+  sideEl.innerHTML = show
+    ? `
+    <div class="side-card">
+      <button type="button" class="side-close" data-dismiss-legend aria-label="Cerrar la explicación">×</button>
+      <p class="side-title">Cómo leer cerocero</p>
+      <p class="side-text"><mark class="side-mark">Lo subrayado</mark> es el fragmento literal del documento original, enlazado a su fuente.</p>
+      <ul class="side-legend">
+        <li style="--state: var(--state-confirmed)">Confirmado: lo documentan fuentes independientes</li>
+        <li style="--state: var(--state-attributed)">Según: lo afirma alguien, atribuido</li>
+        <li style="--state: var(--state-disputed)">En disputa: las fuentes discrepan</li>
+        <li style="--state: var(--state-open)">Abierto: nadie lo ha documentado aún</li>
+      </ul>
+      <p class="side-foot">Solo aparece en tu primera visita. Siempre está en <a href="#como-se-elabora">Cómo se elabora</a>.</p>
+    </div>`
+    : "";
 }
 
 function renderSideSources(story) {
@@ -555,6 +568,83 @@ function renderFront() {
     })}`;
 }
 
+/** Disputed and open questions of a story: light stories carry them; full ones (demo) have claims. */
+function openQuestionsOf(story) {
+  if (Array.isArray(story.openQuestions)) return story.openQuestions;
+  const c = story.claims || {};
+  return [
+    ...(c.enDisputa || []).map((x) => ({ state: "en-disputa", text: x.text })),
+    ...(c.abierto || []).map((x) => ({ state: "abierto", text: x.text })),
+  ].slice(0, 3);
+}
+
+function sectionItem(story, { size = "md", image = false } = {}) {
+  const read = isReadNow(story);
+  return `
+    <article class="sec-story sec-${size}${read ? " is-read" : ""}">
+      <a class="sec-link" href="${storyHref(story.id)}">
+        ${
+          image && story.image
+            ? `<div class="frame"><img src="${esc(story.image)}" alt="${esc(story.imageAlt || "")}" referrerpolicy="no-referrer"></div>`
+            : ""
+        }
+        ${kicker(story, { withSection: false })}
+        <h3>${esc(story.headline)}</h3>
+        <p class="sec-summary">${esc(story.summary)}</p>
+        <p class="brief-meta">${verificationLine(story)}</p>
+      </a>
+    </article>`;
+}
+
+function sectionQuestions(label, stories) {
+  const items = stories.flatMap((s) => openQuestionsOf(s).map((q) => ({ ...q, story: s }))).slice(0, 6);
+  if (!items.length) return "";
+  return `
+    <section class="sec-module" aria-label="Cuestiones abiertas en ${esc(label)}">
+      <h3>Cuestiones abiertas en ${esc(label)}</h3>
+      <p class="sec-module-intro">Lo que las fuentes aún no han resuelto o en lo que discrepan.</p>
+      <ul class="sec-questions">
+        ${items
+          .map(
+            (q) => `
+          <li data-state="${q.state}">
+            <span class="sec-q-state">${q.state === "en-disputa" ? "En disputa" : "Abierto"}</span>
+            <a href="${storyHref(q.story.id)}">${esc(q.text)}</a>
+            <span class="sec-q-story">${esc(q.story.headline)}</span>
+          </li>`
+          )
+          .join("")}
+      </ul>
+    </section>`;
+}
+
+function sectionLatest(items) {
+  const latest = [...items]
+    .filter((s) => s.updatedAtIso)
+    .sort((a, b) => (Date.parse(b.updatedAtIso) || 0) - (Date.parse(a.updatedAtIso) || 0))
+    .slice(0, 5);
+  if (!latest.length) return "";
+  return `
+    <section class="sec-module" aria-label="Lo último">
+      <h3>Lo último</h3>
+      <ol class="sec-latest">
+        ${latest
+          .map(
+            (s) =>
+              `<li><time class="tabular" datetime="${esc(s.updatedAtIso)}">${esc(hour(s.updatedAtIso))}</time><a href="${storyHref(
+                s.id
+              )}">${esc(s.storyUpdateSinceVisit || s.headline)}</a></li>`
+          )
+          .join("")}
+      </ol>
+    </section>`;
+}
+
+/**
+ * Sections («Diario»): on wide screens three columns — more stories (left), the section's lead and
+ * the next two (centre), open questions and latest updates (right). One column on narrow screens.
+ * Sections are finite too: they close with «Estás al día en …».
+ */
 function renderSection(label) {
   const d = state.data;
   const stories = sectionStories(label);
@@ -566,11 +656,35 @@ function renderSection(label) {
     state.listContext.ids = [];
     return;
   }
-  const list = renderBriefList(stories, { leadFirst: true, withSection: false });
+  state.listContext.ids = stories.map((s) => s.id);
+  const [lead, ...others] = stories;
+  const main = others.slice(0, 2);
+  const more = others.slice(2);
+  const side = sectionQuestions(label, stories) + sectionLatest([...stories, ...moreToday]);
+  const classes = ["diario", more.length ? "" : "no-more", side ? "" : "no-side"].filter(Boolean).join(" ");
+  const total = stories.length + moreToday.length;
+
   appRoot.innerHTML = `
-    <h2 class="list-title"><span>${esc(label)}</span><span class="tabular">${plural(stories.length, "historia", "historias")}</span></h2>
-    ${list.html}
-    ${renderDayBlock(moreToday, { title: `Más de ${label} hoy`, intro: "Lo más reciente primero." })}`;
+    <div class="sec-page">
+      <h2 class="sec-head"><span>${esc(label)}</span><span class="tabular">${plural(total, "historia", "historias")} hoy</span></h2>
+      ${
+        lead
+          ? `<div class="${classes}">
+              <div class="diario-main">
+                ${sectionItem(lead, { size: "lg", image: true })}
+                ${main.map((s) => sectionItem(s, { size: "md", image: true })).join("")}
+              </div>
+              ${more.length ? `<div class="diario-more">${more.map((s) => sectionItem(s, { size: "sm" })).join("")}</div>` : ""}
+              ${side ? `<aside class="diario-side">${side}</aside>` : ""}
+            </div>`
+          : ""
+      }
+      ${renderDayBlock(moreToday, { title: `Más de ${label} hoy`, intro: "Lo más reciente primero." })}
+      <footer class="sec-end">
+        <p>Estás al día en ${esc(label)}</p>
+        <small>${plural(total, "historia", "historias")} con novedades en las últimas 24 horas · <a href="#">Volver a Lo importante</a></small>
+      </footer>
+    </div>`;
 }
 
 function renderWholeDay() {
@@ -813,6 +927,9 @@ function parseRoute(hash) {
 function render({ restoreScroll = false } = {}) {
   if (!state.data) return;
   const r = state.route;
+  // Sections use the full width on desktop («Diario»); everything else keeps the reading column
+  document.body.dataset.layout =
+    r.view === "list" && r.list !== "Portada" && r.list !== "Día" ? "section" : "column";
   if (r.view !== "story") renderSideDefault();
   if (r.view === "story") {
     showStory(r.storyId);
@@ -849,6 +966,11 @@ function onRouteChange() {
 window.addEventListener("hashchange", onRouteChange);
 
 document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-dismiss-legend]")) {
+    state.legendDismissed = true;
+    renderSideDefault();
+    return;
+  }
   if (event.target.closest("[data-expand-day]")) {
     state.dayExpanded = true;
     const y = window.scrollY;

@@ -167,6 +167,8 @@ export interface EditionStoryView {
    */
   isPartial?: boolean;
   claimCounts?: { confirmado: number; segun: number; enDisputa: number; abierto: number };
+  /** Light version only: disputed and open claims (text only), for «Cuestiones abiertas» in sections */
+  openQuestions?: Array<{ state: "en-disputa" | "abierto"; text: string }>;
   timelineCount?: number;
   headline: string;
   summary: string;

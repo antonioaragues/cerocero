@@ -1,0 +1,211 @@
+/* cerocero · Layout de secciones: piezas propias (tokens y cabecera vienen de identidad.css). */
+
+.ly-variant .dk-screen { height: 720px; }
+
+.ly-wrap {
+  width: 1176px;
+  margin: 0 auto;
+  padding: 1.75rem 0 3rem;
+}
+
+.ly-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 1.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--ink);
+  font: 700 30px/1 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.ly-section-title span:last-child { font: 500 13px var(--text); letter-spacing: 0; color: var(--muted); }
+
+/* ---------- Story blocks ---------- */
+
+.ly-story h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.ly-story p { margin: 0.45rem 0 0; color: var(--ink-soft); }
+.ly-story .m-meta { margin-top: 0.45rem; font-size: 13px; color: var(--muted); }
+.ly-story img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; margin-bottom: 0.8rem; }
+
+.ly-xl h3 { font-size: 40px; line-height: 1.08; }
+.ly-xl p { font-size: 18px; }
+.ly-xl img { aspect-ratio: 16 / 9; }
+.ly-lg h3 { font-size: 32px; line-height: 1.12; }
+.ly-lg img { aspect-ratio: 16 / 9; }
+.ly-md h3 { font-size: 21px; line-height: 1.22; }
+.ly-md p { font-size: 15.5px; }
+.ly-sm h3 { font-size: 17.5px; line-height: 1.25; }
+.ly-sm p { font-size: 14.5px; }
+
+.ly-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  font: 700 0.62em/1 var(--text);
+  vertical-align: 0.2em;
+  color: var(--alert);
+  letter-spacing: 0;
+}
+
+.ly-live::before { content: ""; width: 0.6em; height: 0.6em; border-radius: 50%; background: currentColor; }
+
+.ly-end {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+  text-align: center;
+}
+
+.ly-end p { margin: 0; font: 600 20px/1.2 var(--display); }
+.ly-end small { display: block; margin-top: 0.3rem; font-size: 13px; color: var(--muted); }
+.ly-end a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- Modules (right column) ---------- */
+
+.ly-module + .ly-module { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.ly-module h4 { margin: 0; font: 700 17px/1.25 var(--display); }
+.ly-module-intro { margin: 0.3rem 0 0.75rem; font-size: 13px; color: var(--muted); line-height: 1.4; }
+
+.ly-questions { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.ly-questions li { display: grid; gap: 0.15rem; font-size: 15px; line-height: 1.35; }
+.ly-questions a { color: var(--ink); font-family: var(--display); font-weight: 600; text-decoration: none; }
+.ly-questions a:hover { color: var(--link); }
+
+.ly-q-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--state);
+}
+
+.ly-q-state::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--state); }
+.ly-q-story { font-size: 12.5px; color: var(--muted); }
+
+.ly-latest { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.6rem; }
+.ly-latest li { display: grid; grid-template-columns: 2.9rem 1fr; gap: 0.4rem; font-size: 14px; line-height: 1.35; }
+.ly-latest time { font-weight: 600; color: var(--muted); }
+
+/* ---------- 1 · Diario ---------- */
+
+.ly-diario {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 290px;
+}
+
+.ly-col { padding: 0 1.75rem; }
+.ly-col-left { padding-left: 0; }
+.ly-col-right { padding-right: 0; }
+.ly-col-center { border-inline: 1px solid var(--rule); }
+
+.ly-col-left .ly-story + .ly-story,
+.ly-col-center .ly-story + .ly-story {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* ---------- 2 · Rejilla ---------- */
+
+.ly-row + .ly-row { margin-top: 1.75rem; padding-top: 1.75rem; border-top: 1px solid var(--rule); }
+
+.ly-row-hero { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 2.5rem; }
+.ly-hero-side { display: grid; align-content: start; gap: 1.5rem; }
+.ly-hero-side .ly-story + .ly-story { padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+
+.ly-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; }
+.ly-row-3 .ly-story + .ly-story { position: relative; }
+.ly-row-3 .ly-story + .ly-story::before {
+  content: "";
+  position: absolute;
+  left: -1.25rem;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--rule);
+}
+
+.ly-rest { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--ink); }
+.ly-rest h4 { margin: 0 0 0.9rem; font: 700 17px var(--display); }
+
+.ly-rest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem 2.5rem;
+}
+
+.ly-rest-list li { display: grid; grid-template-columns: 2.9rem 1fr; gap: 0.4rem; font-size: 14.5px; line-height: 1.35; }
+.ly-rest-list time { font-weight: 600; color: var(--muted); }
+
+/* ---------- 3 · Dos velocidades ---------- */
+
+.ly-speeds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 3.5rem;
+  align-items: start;
+}
+
+.ly-main .ly-story + .ly-story { margin-top: 1.4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
+
+.ly-clock {
+  position: sticky;
+  top: 100px;
+  padding: 1.1rem 1.25rem 1.25rem;
+  border-radius: 12px;
+  background: var(--paper-sunk, #f2f1ea);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.ly-clock-head h4 { margin: 0; font: 700 19px/1.2 var(--display); }
+.ly-clock-head p { margin: 0.2rem 0 0.9rem; font-size: 13px; color: var(--muted); }
+
+.ly-timeline { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; scrollbar-width: thin; }
+
+.ly-timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: 0.6rem;
+  padding: 0 0 1rem 0;
+}
+
+.ly-timeline li::before {
+  content: "";
+  position: absolute;
+  left: 3.3rem;
+  top: 0.45rem;
+  bottom: -0.2rem;
+  border-left: 1px solid var(--rule);
+}
+
+.ly-timeline li:last-child::before { display: none; }
+.ly-timeline time { font-size: 13px; font-weight: 600; color: var(--muted); padding-top: 0.1rem; }
+.ly-timeline div { padding-left: 0.85rem; position: relative; }
+
+.ly-timeline div::before {
+  content: "";
+  position: absolute;
+  left: -0.27rem;
+  top: 0.4rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.ly-timeline .is-live div::before { background: var(--alert); }
+.ly-timeline strong { display: block; font: 600 14.5px/1.3 var(--display); }
+.ly-timeline p { margin: 0.1rem 0 0; font-size: 14px; line-height: 1.4; color: var(--ink-soft); }
+.ly-timeline a { font-size: 12.5px; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }

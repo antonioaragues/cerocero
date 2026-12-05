@@ -548,7 +548,7 @@ a {
   text-underline-offset: 0.2em;
 }
 
-/* Only the front-page edition line on narrow screens; on desktop it lives in the right margin */
+/* Edition line at the top of the front page */
 .edition-line {
   margin: 0 0 0.6rem;
   font-size: 0.8125rem;
@@ -1035,6 +1035,220 @@ a {
 }
 
 /* --------------------------------------------------------------------------
+   Sections («Diario»): one column on narrow screens, three on wide ones
+   -------------------------------------------------------------------------- */
+
+.sec-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 1.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--ink);
+  font: 700 1.9rem/1 var(--serif);
+  letter-spacing: -0.02em;
+}
+
+.sec-head span:last-child {
+  font: 500 0.8125rem var(--sans);
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.sec-story {
+  padding: 1.1rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.sec-link {
+  display: block;
+}
+
+.sec-story h3 {
+  margin: 0.15rem 0 0.3rem;
+  font: 600 1.3rem/1.22 var(--serif);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  transition: color 160ms var(--ease);
+}
+
+.sec-lg h3 {
+  font-size: 1.9rem;
+  line-height: 1.12;
+}
+
+.sec-sm h3 {
+  font-size: 1.1rem;
+  line-height: 1.25;
+}
+
+.sec-summary {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.sec-sm .sec-summary {
+  font-size: 0.9375rem;
+}
+
+.sec-story .frame {
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+  background: var(--paper-sunk);
+}
+
+.sec-md .frame {
+  aspect-ratio: 3 / 2;
+}
+
+.sec-story img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sec-link:hover h3,
+.sec-link:focus-visible h3 {
+  color: var(--accent);
+}
+
+.sec-story.is-read h3 {
+  color: var(--muted);
+}
+
+.diario-side {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--ink);
+}
+
+.sec-module + .sec-module {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+.sec-module h3 {
+  margin: 0;
+  font: 700 1.0625rem/1.25 var(--serif);
+}
+
+.sec-module-intro {
+  margin: 0.3rem 0 0.8rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.sec-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.sec-questions li {
+  --state: var(--state-open);
+  display: grid;
+  gap: 0.15rem;
+  line-height: 1.35;
+}
+
+.sec-questions li[data-state="en-disputa"] {
+  --state: var(--state-disputed);
+}
+
+.sec-q-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--state);
+}
+
+.sec-q-state::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--state);
+}
+
+.sec-questions a {
+  font: 600 0.9375rem/1.35 var(--serif);
+  color: var(--ink);
+}
+
+.sec-questions a:hover,
+.sec-latest a:hover {
+  color: var(--accent);
+}
+
+.sec-q-story {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.sec-latest {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.sec-latest li {
+  display: grid;
+  grid-template-columns: 2.9rem minmax(0, 1fr);
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.sec-latest time {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sec-page .day {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--ink);
+}
+
+.sec-end {
+  margin-top: 1.5rem;
+  padding: 1.5rem 0 1rem;
+  border-top: 1px solid var(--rule);
+  text-align: center;
+}
+
+.sec-end p {
+  margin: 0;
+  font: 600 1.25rem/1.2 var(--serif);
+}
+
+.sec-end small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.sec-end a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* --------------------------------------------------------------------------
    Layout: one column; on wide screens, reading index (left) and notes (right)
    -------------------------------------------------------------------------- */
 
@@ -1112,10 +1326,6 @@ a {
     font-size: 0.875rem;
   }
 
-  .edition-line {
-    display: none;
-  }
-
   /* Sources move to the right margin */
   .block.sources {
     display: none;
@@ -1124,81 +1334,183 @@ a {
   .brief-item.is-lead .brief-headline {
     font-size: 2.25rem;
   }
+
+  /* The countdown in the margin replaces the header counter */
+  body[data-countdown="true"] .header-meta .pending {
+    visibility: hidden;
+  }
+
+  /* Sections («Diario») use the full width of the grid */
+  body[data-layout="section"] .layout {
+    grid-template-columns: calc(var(--rail) * 2 + var(--measure) + var(--gutter) * 2);
+  }
+
+  body[data-layout="section"] .rail,
+  body[data-layout="section"] .side {
+    display: none;
+  }
+
+  .diario {
+    display: grid;
+    grid-template-columns: 17.5rem minmax(0, 1fr) 18rem;
+    grid-template-areas: "more main side";
+    align-items: start;
+  }
+
+  .diario.no-more {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-areas: "main side";
+  }
+
+  .diario.no-side {
+    grid-template-columns: 17.5rem minmax(0, 1fr);
+    grid-template-areas: "more main";
+  }
+
+  .diario.no-more.no-side {
+    grid-template-columns: minmax(0, var(--measure));
+    grid-template-areas: "main";
+    justify-content: center;
+  }
+
+  .diario-main {
+    grid-area: main;
+    padding: 0 1.75rem;
+    border-inline: 1px solid var(--rule);
+  }
+
+  .diario.no-more .diario-main {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .diario.no-side .diario-main {
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .diario-more {
+    grid-area: more;
+    padding-right: 1.75rem;
+  }
+
+  .diario-side {
+    grid-area: side;
+    margin-top: 0;
+    padding-left: 1.75rem;
+    border-top: 0;
+  }
+
+  .diario-more .sec-story:first-child,
+  .diario-main .sec-story:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .sec-lg h3 {
+    font-size: 2.25rem;
+  }
+
+  .sec-page .day-list {
+    columns: 2;
+    column-gap: var(--gutter);
+  }
+
+  .sec-page .day-row {
+    break-inside: avoid;
+  }
 }
 
-/* Left: the reading index of «Lo importante» — the pending counter as a list */
-.rail-title {
-  margin: 0 0 0.6rem;
-  font-weight: 600;
+/* Left: the countdown of «Lo importante» — the same «0» that closes the front page */
+.countdown {
+  display: grid;
+  justify-items: end;
+  text-align: right;
 }
 
-.rail-title a:hover {
-  color: var(--accent);
-}
-
-.rail-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.rail-list a {
-  display: flex;
-  gap: 0.6rem;
-  padding: 0.35rem 0;
-  line-height: 1.35;
+.countdown-n {
+  font: 700 4.75rem/0.95 var(--serif);
+  letter-spacing: -0.04em;
   color: var(--ink);
-  transition: color 200ms var(--ease);
 }
 
-.rail-list a:hover .rail-text {
-  color: var(--accent);
-}
-
-.rail-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.rail-dot {
-  flex: none;
-  width: 0.625rem;
-  height: 0.625rem;
-  margin-top: 0.3em;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink);
-  transition: background 200ms var(--ease), border-color 200ms var(--ease);
-}
-
-.rail-list .is-read a {
+.countdown-label {
+  margin-top: 0.35rem;
+  max-width: 9rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
   color: var(--muted);
 }
 
-.rail-list .is-read .rail-dot {
-  background: var(--muted);
-  border-color: var(--muted);
-}
-
-.rail-list .is-current a {
-  font-weight: 600;
-}
-
-.rail-list .is-current .rail-dot {
-  background: var(--ink);
-  border-color: var(--ink);
-}
-
-.rail-foot {
-  margin: 0.8rem 0 0;
-  padding-top: 0.7rem;
+.countdown-next {
+  display: block;
+  width: 100%;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--rule);
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.countdown-next small {
+  display: block;
+  margin-bottom: 0.15rem;
   font-size: 0.8125rem;
   color: var(--muted);
 }
 
-/* Right: edition, how to read, or the sources of the open story */
+.countdown-next:hover,
+.countdown-next:focus-visible {
+  color: var(--accent);
+}
+
+/* Right: «Cómo leer cerocero» (first visit only) or the sources of the open story */
+.side-card {
+  position: relative;
+  padding: 1rem 1rem 0.9rem;
+  border-radius: 10px;
+  background: var(--paper-sunk);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.side-card .side-legend {
+  margin-bottom: 0.75rem;
+}
+
+.side-close {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.4rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.side-close:hover,
+.side-close:focus-visible {
+  background: rgba(16, 23, 42, 0.06);
+  color: var(--ink);
+}
+
+.side-foot {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.side-foot a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .side-title {
   margin: 0 0 0.3rem;
   font-weight: 600;

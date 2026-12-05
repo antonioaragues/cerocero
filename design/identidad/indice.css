@@ -1,0 +1,170 @@
+/* cerocero · Índice de «Lo importante»: piezas propias (el resto viene de identidad.css). */
+
+.ix-nav { position: sticky; top: 0; padding: 0.6rem 0; background: var(--doc-bg); }
+
+.ix-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 2rem;
+  align-items: start;
+  margin-bottom: 1.75rem;
+}
+
+.ix-tabs {
+  display: inline-flex;
+  margin-bottom: 0.75rem;
+  padding: 3px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--doc-rule);
+}
+
+.ix-tabs button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  background: none;
+  font: 500 0.875rem var(--doc-font);
+  color: var(--doc-muted);
+  cursor: pointer;
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.ix-tabs button[aria-selected="true"] { background: var(--doc-ink); color: #fff; }
+
+.ix-variant .dk-screen { height: 660px; }
+.ix-ghost { visibility: hidden; }
+
+.ix-edition { margin: 0 0 1.25rem; font-size: 13px; color: var(--muted); }
+
+.ix-section-title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ix-section-title span { font-weight: 500; }
+
+.ix-story { position: relative; }
+
+.ix-next {
+  display: block;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.ix-next small { display: block; margin-bottom: 0.15rem; font-size: 12.5px; color: var(--muted); }
+.ix-next:hover { color: var(--link); }
+
+/* ---------- 1 · Números al margen ---------- */
+
+.ix-num {
+  position: absolute;
+  top: -0.35rem;
+  right: calc(100% + 1.75rem);
+  font: 700 56px/1 var(--display);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+  transition: color 240ms var(--ease);
+}
+
+.dk-item .ix-num { top: 1.05rem; }
+.ix-num.is-read { color: var(--rule); }
+
+.ix-story-num { display: grid; justify-items: end; text-align: right; }
+.ix-story-num .ix-next { width: 100%; text-align: right; }
+
+.ix-num-big { font: 700 72px/0.9 var(--display); letter-spacing: -0.03em; }
+.ix-of { margin-top: 0.4rem; font-size: 13px; color: var(--muted); }
+
+/* ---------- 2 · Barra de la edición ---------- */
+
+.ix-bar {
+  position: sticky;
+  top: 77px;
+  z-index: 1;
+  background: rgb(251 251 248 / 0.96);
+  border-bottom: 1px solid var(--rule);
+}
+
+.ix-bar-inner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  width: 680px;
+  margin: 0 auto;
+  height: 40px;
+}
+
+.ix-bar-label { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+
+.ix-segs { display: flex; gap: 4px; }
+
+.ix-seg {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--rule);
+  cursor: pointer;
+  transition: background 240ms var(--ease), height 160ms var(--ease);
+}
+
+.ix-seg.is-read { background: var(--muted); }
+.ix-seg.is-current { background: var(--ink); }
+.ix-seg:hover { height: 10px; }
+
+.ix-seg-tip {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 2;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.3;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -4px);
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.ix-seg:hover .ix-seg-tip { opacity: 1; transform: translate(-50%, 0); }
+
+.ix-bar-ends { display: flex; gap: 1rem; font-size: 13px; white-space: nowrap; }
+.ix-bar-ends a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- 3 · Cuenta atrás ---------- */
+
+.ix-count { display: grid; justify-items: end; text-align: right; }
+
+.ix-count-n {
+  font: 700 76px/0.95 var(--display);
+  letter-spacing: -0.04em;
+  color: var(--ink);
+}
+
+.ix-count-label { margin-top: 0.35rem; max-width: 9rem; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.ix-count .ix-next { width: 100%; text-align: right; }
+
+@media (max-width: 1100px) {
+  .ix-intro { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ix-num, .ix-seg, .ix-seg-tip { transition: none; }
+}
