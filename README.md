@@ -122,6 +122,34 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://cerocero.org/api/ad
 
 Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, unas 15 a 40 extracciones y conciliaciones con el modelo rápido, y entre 5 y 16 redacciones con el modelo de calidad.
 
+## Despliegue fuera de Cloudflare (Node o Docker)
+
+El mismo núcleo corre en un único proceso de Node 24: API, PWA y, si se activa, el planificador cada 3 minutos. Los datos van a `DATA_DIR`: un fichero SQLite (base de datos, clave-valor y estado de los trabajos) y un directorio con los textos originales. Se aplican las mismas migraciones que en D1. Node ejecuta el TypeScript directamente, sin paso de compilación.
+
+Con Docker, en cualquier servidor:
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose up -d --build
+```
+
+Sin Docker, con Node 24:
+
+```bash
+npm ci && npm run node:start
+```
+
+La web queda en `http://localhost:8787`. Para desarrollo (`ENVIRONMENT=development`, demo y admin sin token, recarga al cambiar el código): `npm run node:dev`.
+
+**El planificador está apagado por defecto**, como el cron en Cloudflare: actívalo con `ENABLE_SCHEDULER=1` en `.env`. Los trabajos se ejecutan en el propio proceso, con reintentos por paso; si el proceso se reinicia a mitad de una edición, la siguiente pasada empieza una nueva (los pasos son idempotentes).
+
+Copia de seguridad: basta con el volumen de datos (`cerocero.sqlite` y `blobs/`). Para copias continuas a un almacén S3/R2, Litestream funciona con este SQLite.
+
+Aún no hay embeddings ni índice vectorial en Node: la agrupación usa solo los acontecimientos recientes, como en el desarrollo local con Cloudflare.
+
 ## Estructura
 
 ```
@@ -132,6 +160,7 @@ src/schedule.ts         Qué hace cada pasada del cron
 src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM, trabajos
 src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows y su planificador
 src/adapters/inline/    Ejecutor de pasos en proceso, con reintentos (para otros runtimes)
+src/adapters/node/      Node 24: SQLite (node:sqlite), ficheros, planificador en proceso, servidor HTTP
 src/adapters/llm/       Router de modelos por tarea y proveedores (OpenRouter)
 src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
 src/edition/            Ranking de portada y construcción de la instantánea

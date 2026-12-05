@@ -1,0 +1,13 @@
+node_modules
+data
+design
+.git
+.cloudflare
+.wrangler
+.cf
+.claude
+.agents
+.dev.vars
+.prod.vars
+.env
+*.log

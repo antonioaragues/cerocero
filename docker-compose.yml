@@ -1,0 +1,17 @@
+# cerocero fuera de Cloudflare: un contenedor con todo y un volumen para los datos.
+#   cp .env.example .env   # rellena OPENROUTER_API_KEY y ADMIN_TOKEN
+#   docker compose up -d --build
+services:
+  cerocero:
+    build: .
+    ports:
+      - "8787:8787"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - cerocero-data:/data
+    restart: unless-stopped
+
+volumes:
+  cerocero-data:

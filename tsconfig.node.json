@@ -1,0 +1,10 @@
+{
+  // Type-checks the Node adapter (and the core it imports) against Node's types instead of
+  // Cloudflare's: both define the same globals and cannot share one program.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["src/adapters/node/**/*.ts", "test/node-*.test.ts"],
+  "exclude": ["node_modules", "dist", ".cf", "src/adapters/cloudflare", "src/index.ts"]
+}

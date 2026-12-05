@@ -4,8 +4,20 @@
     {
       "name": "cerocero",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5173
+    },
+    {
+      "name": "cerocero-node",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "node:dev"
+      ],
+      "port": 8787
     }
   ]
 }
