@@ -79,8 +79,10 @@ describe("handleApiRequest", () => {
 
   it("asks the scheduler for a job's status", async () => {
     const d = deps({ environment: "development" });
+    expect((await handleApiRequest(get("/api/admin/jobs/job-1"), d))?.status).toBe(200);
+    expect((await handleApiRequest(get("/api/admin/jobs/otro"), d))?.status).toBe(404);
+    // The old path keeps working for existing scripts
     expect((await handleApiRequest(get("/api/admin/workflows/job-1"), d))?.status).toBe(200);
-    expect((await handleApiRequest(get("/api/admin/workflows/otro"), d))?.status).toBe(404);
   });
 });
 

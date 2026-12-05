@@ -78,7 +78,7 @@ Endpoints útiles:
 - `GET /api/edition`: instantánea de la portada, con `ETag`.
 - `POST /api/admin/run-refresh`: refresco focalizado sobre el radar.
 - `POST /api/admin/run-cron?time=<ISO>`: ejecuta exactamente lo que haría el cron a esa hora. Sirve para probarlo en local, donde Vite no dispara el cron.
-- `GET /api/admin/workflows/<id>`: estado y salida de una ejecución.
+- `GET /api/admin/jobs/<id>`: estado y salida de una ejecución (también responde en la ruta antigua `/api/admin/workflows/<id>`).
 - `POST /api/admin/republish`: reconstruye y publica la edición desde D1 sin llamar al modelo (por ejemplo, tras una corrección manual).
 - `POST /api/admin/reset`: reinicia el estado editorial local (solo en desarrollo).
 
@@ -160,11 +160,21 @@ npm ci && npm run node:start
 
 La web queda en `http://localhost:8787`. Para desarrollo (`ENVIRONMENT=development`, demo y admin sin token, recarga al cambiar el código): `npm run node:dev`.
 
-**El planificador está apagado por defecto**, como el cron en Cloudflare: actívalo con `ENABLE_SCHEDULER=1` en `.env`. Los trabajos se ejecutan en el propio proceso, con reintentos por paso; si el proceso se reinicia a mitad de una edición, la siguiente pasada empieza una nueva (los pasos son idempotentes).
+**El planificador está apagado por defecto**, como el cron en Cloudflare: actívalo con `ENABLE_SCHEDULER=1` en `.env`. Los trabajos se ejecutan en el propio proceso, con reintentos por paso, y el resultado de cada paso se guarda en la base de datos: si el proceso se reinicia a mitad de una edición, al arrancar la retoma saltando los pasos ya hechos (salvo que tenga más de 2 horas; entonces la da por interrumpida).
+
+**Sin disco persistente** (Cloud Run, contenedores sin volumen): usa libSQL/Turso con `DATABASE_URL=libsql://…` y `DATABASE_AUTH_TOKEN`, y `BLOB_STORE=none` para que los textos originales vayan a la base de datos. Las migraciones son las mismas.
+
+**Agrupación semántica en Node:** con `EMBEDDINGS=openai:text-embedding-3-small` (u otro `proveedor:modelo` compatible con `/embeddings`, por ejemplo `ollama:bge-m3`) los acontecimientos se comparan por similitud, con un índice vectorial guardado en la misma base de datos. Sin `EMBEDDINGS`, la agrupación usa solo los acontecimientos recientes.
 
 Copia de seguridad: basta con el volumen de datos (`cerocero.sqlite` y `blobs/`). Para copias continuas a un almacén S3/R2, Litestream funciona con este SQLite.
 
-Aún no hay embeddings ni índice vectorial en Node: la agrupación usa solo los acontecimientos recientes, como en el desarrollo local con Cloudflare.
+**Comparar proveedores de LLM** con documentos reales ya ingeridos (la misma extracción que en producción: respuestas válidas, afirmaciones con cita literal comprobada, latencia y coste):
+
+```bash
+npm run llm:benchmark -- --model openrouter:google/gemini-2.5-flash --model openai:gpt-5-mini --docs 20
+```
+
+Sin `--yes` solo enseña qué documentos y modelos usaría; con `--yes` hace las llamadas y guarda el informe en `data/benchmarks/`.
 
 ## Estructura
 
@@ -176,7 +186,9 @@ src/schedule.ts         Qué hace cada pasada del cron
 src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM, trabajos
 src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows y su planificador
 src/adapters/inline/    Ejecutor de pasos en proceso, con reintentos (para otros runtimes)
-src/adapters/node/      Node 24: SQLite (node:sqlite), ficheros, planificador en proceso, servidor HTTP
+src/adapters/node/      Node 24: SQLite (node:sqlite), ficheros, cron, servidor HTTP, banco de pruebas
+src/adapters/sql/       Sobre cualquier base SQL: clave-valor, trabajos duraderos, índice vectorial
+src/adapters/libsql/    libSQL/Turso por HTTP (sin disco)
 src/adapters/llm/       Router de modelos por tarea y proveedores (OpenRouter)
 src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
 src/edition/            Ranking de portada y construcción de la instantánea

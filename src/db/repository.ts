@@ -140,28 +140,28 @@ export async function storeIngestedDocument(
   ctx: Pick<AppContext, "db" | "blobs">,
   source: SourceConfig,
   item: ParsedFeedItem
-): Promise<{ id: string; inserted: boolean; r2Key: string }> {
-  const existing = await ctx.db.prepare("SELECT id, r2_key FROM documents WHERE url = ?")
+): Promise<{ id: string; inserted: boolean; blobKey: string }> {
+  const existing = await ctx.db.prepare("SELECT id, blob_key FROM documents WHERE url = ?")
     .bind(item.url)
-    .first<{ id: string; r2_key: string | null }>();
+    .first<{ id: string; blob_key: string | null }>();
 
   if (existing) {
     return {
       id: existing.id,
       inserted: false,
-      r2Key: existing.r2_key ?? "",
+      blobKey: existing.blob_key ?? "",
     };
   }
 
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
   // The original text is the reference for verbatim checks (§1.3): blob store when available,
-  // else the database. The column keeps its historical name (r2_key) for any blob store.
-  const r2Key = ctx.blobs ? `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt` : null;
+  // else the database.
+  const blobKey = ctx.blobs ? `raw/${source.id}/${nowIso.slice(0, 10)}/${id}.txt` : null;
   const rawText = ctx.blobs ? null : item.content.slice(0, MAX_RAW_TEXT_CHARS);
 
-  if (ctx.blobs && r2Key) {
-    await ctx.blobs.put(r2Key, item.content, {
+  if (ctx.blobs && blobKey) {
+    await ctx.blobs.put(blobKey, item.content, {
       metadata: {
         sourceId: source.id,
         url: item.url,
@@ -173,7 +173,7 @@ export async function storeIngestedDocument(
 
   await ctx.db.prepare(
     `INSERT INTO documents
-      (id, source_id, url, title, summary, language, published_at, fetched_at, r2_key, detected_origin, image_url, image_caption, processed, raw_text)
+      (id, source_id, url, title, summary, language, published_at, fetched_at, blob_key, detected_origin, image_url, image_caption, processed, raw_text)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
   )
     .bind(
@@ -185,7 +185,7 @@ export async function storeIngestedDocument(
       source.language,
       item.publishedAt,
       nowIso,
-      r2Key,
+      blobKey,
       item.detectedOrigin,
       item.imageUrl ?? null,
       item.imageCaption ?? null,
@@ -193,7 +193,7 @@ export async function storeIngestedDocument(
     )
     .run();
 
-  return { id, inserted: true, r2Key: r2Key ?? "" };
+  return { id, inserted: true, blobKey: blobKey ?? "" };
 }
 
 /** Upper bound for an original text kept in D1 (feeds rarely exceed it). */
@@ -205,10 +205,10 @@ export const RAW_TEXT_RETENTION_DAYS = 7;
 /** Original text of a document for verbatim verification, from the blob store or the database. */
 export async function getDocumentRawText(
   ctx: Pick<AppContext, "db" | "blobs">,
-  doc: { id: string; r2_key: string | null; title: string; summary: string | null }
+  doc: { id: string; blob_key: string | null; title: string; summary: string | null }
 ): Promise<string> {
-  if (doc.r2_key && ctx.blobs) {
-    const text = await ctx.blobs.get(doc.r2_key);
+  if (doc.blob_key && ctx.blobs) {
+    const text = await ctx.blobs.get(doc.blob_key);
     if (text !== null) return text;
   }
   const row = await ctx.db.prepare("SELECT raw_text FROM documents WHERE id = ?")
@@ -239,7 +239,7 @@ export interface UnprocessedDocumentRow {
   summary: string | null;
   language: string;
   published_at: string;
-  r2_key: string | null;
+  blob_key: string | null;
   detected_origin: string | null;
   image_url: string | null;
   image_caption: string | null;
@@ -277,14 +277,14 @@ export async function getUnprocessedDocuments(
       `WITH ranked AS (
          SELECT d.id, d.source_id, s.name AS source_name, s.kind AS source_kind,
                 s.default_level, s.site_url, d.url, d.title, d.summary, d.language,
-                d.published_at, d.r2_key, d.detected_origin, d.image_url, d.image_caption,
+                d.published_at, d.blob_key, d.detected_origin, d.image_url, d.image_caption,
                 ROW_NUMBER() OVER (PARTITION BY d.source_id ORDER BY d.published_at DESC) AS rn
          FROM documents d
          JOIN sources s ON s.id = d.source_id
          WHERE ${filters.join(" AND ")}
        )
        SELECT id, source_id, source_name, source_kind, default_level, site_url,
-              url, title, summary, language, published_at, r2_key, detected_origin,
+              url, title, summary, language, published_at, blob_key, detected_origin,
               image_url, image_caption
        FROM ranked
        WHERE rn <= ?
@@ -1344,25 +1344,25 @@ export async function publishEditionSnapshot(
 ): Promise<void> {
   const { edition, stories } = splitEditionForPublication(snapshot);
   const json = JSON.stringify(edition);
-  const r2Key = `editions/${snapshot.editionId}.json`;
+  const blobKey = `editions/${snapshot.editionId}.json`;
 
   await Promise.all([
     // Edition history is an archive: kept in the blob store when available (the live edition is in KV)
     ctx.blobs
-      ? ctx.blobs.put(r2Key, json, { contentType: "application/json; charset=utf-8" })
+      ? ctx.blobs.put(blobKey, json, { contentType: "application/json; charset=utf-8" })
       : Promise.resolve(),
     ctx.kv.put("edition:latest", json),
     ...stories.map((story) =>
       ctx.kv.put(`story:${story.id}`, JSON.stringify(story), { ttlSeconds: STORY_TTL_SECONDS })
     ),
     ctx.db.prepare(
-      `INSERT OR REPLACE INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary)
+      `INSERT OR REPLACE INTO editions (id, published_at, snapshot_blob_key, stories_count, sources_count, long_gap_summary)
        VALUES (?, ?, ?, ?, ?, ?)`
     )
       .bind(
         snapshot.editionId,
         snapshot.publishedAtIso,
-        ctx.blobs ? r2Key : "",
+        ctx.blobs ? blobKey : "",
         snapshot.featured.length + snapshot.compact.length,
         snapshot.totalSources,
         snapshot.sinceLastVisit.longGapSummary

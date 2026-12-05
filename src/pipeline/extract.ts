@@ -53,6 +53,22 @@ interface DocExtraction {
   signals: EventSignals;
 }
 
+/** Fields of a document the extraction prompt needs. */
+export interface ExtractionDocument {
+  source_name: string;
+  source_kind: string;
+  default_level: string;
+  detected_origin: string | null;
+  url: string;
+}
+
+/** The extraction request for one document (shared with the provider benchmark). */
+export function extractionUserPrompt(topic: string, doc: ExtractionDocument, rawText: string): string {
+  return `Acontecimiento agrupado: ${topic}\nFuente: ${doc.source_name} (tipo ${doc.source_kind}, nivel base ${doc.default_level}${
+    doc.detected_origin ? `, teletipo detectado: ${doc.detected_origin}` : ""
+  })\nURL: ${doc.url}\n\nTexto:\n${rawText.slice(0, 6000)}`;
+}
+
 /**
  * Pipeline stages 3, 4 & 6 (§7): per-document claim extraction (LLM, strict JSON), deterministic
  * verbatim verification (§1.3), then persistence + deterministic rules engine for every claim.
@@ -89,11 +105,7 @@ export async function extractAndPersistClusters(
           const res = await ctx.llm.generateJson({
             task: "extraction",
             systemPrompt: EXTRACTION_SYSTEM_PROMPT,
-            userPrompt: `Acontecimiento agrupado: ${cluster.topicTitleEs}\nFuente: ${doc.source_name} (tipo ${
-              doc.source_kind
-            }, nivel base ${doc.default_level}${
-              doc.detected_origin ? `, teletipo detectado: ${doc.detected_origin}` : ""
-            })\nURL: ${doc.url}\n\nTexto:\n${rawText.slice(0, 6000)}`,
+            userPrompt: extractionUserPrompt(cluster.topicTitleEs, doc, rawText),
             schemaName: "extracted_claims",
             jsonSchema: EXTRACTED_CLAIMS_JSON_SCHEMA,
             zodSchema: ExtractedClaimsSchema,

@@ -3,15 +3,18 @@
  *
  *   node --env-file-if-exists=.env src/adapters/node/main.ts
  *
- * Data lives in DATA_DIR (SQLite file + blobs). Same core, same migrations as on Cloudflare.
+ * Data lives in DATA_DIR (SQLite file + blobs), or in libSQL/Turso with DATABASE_URL. Same core,
+ * same migrations as on Cloudflare.
  */
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runSchedulerTick } from "../../jobs/tick.ts";
+import { libsqlDatabase } from "../libsql/http.ts";
+import { sqlJobScheduler } from "../sql/jobs.ts";
 import { createNodeContext, type NodeConfig } from "./context.ts";
-import { inProcessScheduler, startCron } from "./jobs.ts";
+import { startCron } from "./jobs.ts";
 import { createHttpServer } from "./server.ts";
-import { applyMigrations, openSqlite } from "./sqlite.ts";
+import { applyMigrations, openSqlite, sqliteDatabase, sqliteScript, type MigrationTarget } from "./sqlite.ts";
 
 const config = process.env as NodeConfig;
 const appRoot = resolve(config.APP_ROOT ?? process.cwd());
@@ -22,11 +25,24 @@ const host = config.HOST ?? "0.0.0.0";
 const log = (event: Record<string, unknown>) => console.log(JSON.stringify(event));
 
 mkdirSync(dataDir, { recursive: true });
-const raw = openSqlite(join(dataDir, "cerocero.sqlite"));
-const migrated = applyMigrations(raw, join(appRoot, "migrations"));
 
-const ctx = createNodeContext(raw, config, dataDir);
-const jobs = inProcessScheduler(raw, ctx);
+/** libSQL/Turso when DATABASE_URL is set, otherwise a SQLite file in DATA_DIR. */
+function openDatabase(): MigrationTarget & { kind: string; close(): void } {
+  if (config.DATABASE_URL) {
+    const db = libsqlDatabase({ url: config.DATABASE_URL, authToken: config.DATABASE_AUTH_TOKEN });
+    return { kind: "libsql", db, execScript: db.execScript, close: () => {} };
+  }
+  const raw = openSqlite(join(dataDir, "cerocero.sqlite"));
+  return { kind: "sqlite", db: sqliteDatabase(raw), execScript: sqliteScript(raw), close: () => raw.close() };
+}
+
+const database = openDatabase();
+const migrated = await applyMigrations(database, join(appRoot, "migrations"));
+
+const ctx = createNodeContext(database.db, config, dataDir);
+const jobs = sqlJobScheduler(database.db, ctx);
+// Jobs interrupted by a restart continue from their last finished step
+const resumed = await jobs.resumePending();
 const server = createHttpServer({ ctx, jobs }, appRoot);
 
 const stopCron =
@@ -39,10 +55,13 @@ server.listen(port, host, () => {
     event: "server_started",
     url: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}`,
     environment: ctx.config.environment,
+    database: database.kind,
     dataDir,
     migrationsApplied: migrated,
+    jobsResumed: resumed,
     scheduler: stopCron ? "on" : "off",
     llmConfigured: ctx.llm.isConfigured(),
+    embeddings: ctx.embeddings?.model ?? null,
     blobStore: Boolean(ctx.blobs),
   });
 });
@@ -54,9 +73,9 @@ async function shutdown(signal: string) {
   log({ event: "shutdown", signal });
   stopCron?.();
   server.close();
-  // Let running jobs finish their current step; give up after 30 s
+  // Let running jobs finish their current step; anything left is resumed on the next start
   await Promise.race([jobs.idle(), new Promise((r) => setTimeout(r, 30_000))]);
-  raw.close();
+  database.close();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

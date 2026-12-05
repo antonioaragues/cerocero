@@ -15,7 +15,8 @@
     "deploy:check": "node scripts/deploy.mjs --dry-run",
     "check": "npm run typecheck && vitest run",
     "node:start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/adapters/node/main.ts",
-    "node:dev": "ENVIRONMENT=development node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/adapters/node/main.ts"
+    "node:dev": "ENVIRONMENT=development node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/adapters/node/main.ts",
+    "llm:benchmark": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/adapters/node/benchmark.ts"
   },
   "dependencies": {
     "zod": "^3.24.2"

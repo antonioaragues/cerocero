@@ -73,27 +73,46 @@ export function openSqlite(path: string): DatabaseSync {
   return raw;
 }
 
-/**
- * Applies the pending files of `migrations/` (the same ones D1 uses), in name order, each in its
- * own transaction. Returns the names applied now.
- */
-export function applyMigrations(raw: DatabaseSync, dir: string): string[] {
-  raw.exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-  const done = new Set(
-    raw.prepare("SELECT name FROM schema_migrations").all().map((r) => String((r as { name: string }).name))
-  );
-  const pending = readdirSync(dir)
-    .filter((f) => f.endsWith(".sql") && !done.has(f))
-    .sort();
-  for (const name of pending) {
-    const sql = readFileSync(join(dir, name), "utf8");
+/** Runs a multi-statement script on node:sqlite atomically. */
+export function sqliteScript(raw: DatabaseSync): (sql: string) => Promise<void> {
+  return async (sql) => {
     raw.exec("BEGIN");
     try {
       raw.exec(sql);
-      raw.prepare("INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)").run(name, new Date().toISOString());
       raw.exec("COMMIT");
     } catch (err) {
       raw.exec("ROLLBACK");
+      throw err;
+    }
+  };
+}
+
+/** A database plus a way to run migration scripts (node:sqlite, libSQL/Turso). */
+export interface MigrationTarget {
+  db: Database;
+  execScript(sql: string): Promise<void>;
+}
+
+/**
+ * Applies the pending files of `migrations/` (the same ones D1 uses), in name order, each in one
+ * atomic script together with its entry in `schema_migrations`. Returns the names applied now.
+ */
+export async function applyMigrations(target: MigrationTarget, dir: string): Promise<string[]> {
+  await target.db
+    .prepare("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+    .run();
+  const res = await target.db.prepare("SELECT name FROM schema_migrations").all<{ name: string }>();
+  const done = new Set((res.results ?? []).map((r) => String(r.name)));
+  const pending = readdirSync(dir)
+    .filter((f) => /^[\w.-]+\.sql$/.test(f) && !done.has(f))
+    .sort();
+  for (const name of pending) {
+    const sql = readFileSync(join(dir, name), "utf8");
+    try {
+      await target.execScript(
+        `${sql}\n;\nINSERT INTO schema_migrations (name, applied_at) VALUES ('${name}', '${new Date().toISOString()}');`
+      );
+    } catch (err) {
       throw new Error(`La migración ${name} ha fallado: ${err instanceof Error ? err.message : String(err)}`);
     }
   }

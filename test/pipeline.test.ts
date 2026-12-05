@@ -31,7 +31,7 @@ function doc(id: string, sourceId: string, overrides: Partial<UnprocessedDocumen
     summary: "Resumen",
     language: "es",
     published_at: "2026-11-27T08:00:00Z",
-    r2_key: null,
+    blob_key: null,
     detected_origin: null,
     image_url: null,
     image_caption: null,

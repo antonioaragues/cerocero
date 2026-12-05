@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
-import { applyMigrations, openSqlite, sqliteDatabase } from "../src/adapters/node/sqlite.ts";
-import { fileBlobStore, sqliteKv } from "../src/adapters/node/stores.ts";
-import { inProcessScheduler } from "../src/adapters/node/jobs.ts";
+import { applyMigrations, openSqlite, sqliteDatabase, sqliteScript } from "../src/adapters/node/sqlite.ts";
+import { fileBlobStore } from "../src/adapters/node/stores.ts";
+import { sqlKv } from "../src/adapters/sql/kv.ts";
+import { durableSteps, sqlJobScheduler } from "../src/adapters/sql/jobs.ts";
+import { inlineSteps } from "../src/adapters/inline/steps.ts";
 import { createHttpServer, serveStatic } from "../src/adapters/node/server.ts";
 import { createNodeContext } from "../src/adapters/node/context.ts";
 import {
@@ -28,11 +30,14 @@ let dir: string;
 let raw: DatabaseSync;
 let ctx: AppContext;
 
-beforeEach(() => {
+const target = () => ({ db: sqliteDatabase(raw), execScript: sqliteScript(raw) });
+const inProcessScheduler = (r: DatabaseSync, c: AppContext, options = {}) => sqlJobScheduler(c.db, c, options);
+
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "cerocero-"));
   raw = openSqlite(join(dir, "test.sqlite"));
-  applyMigrations(raw, join(ROOT, "migrations"));
-  ctx = createNodeContext(raw, { ENVIRONMENT: "development" }, dir);
+  await applyMigrations(target(), join(ROOT, "migrations"));
+  ctx = createNodeContext(sqliteDatabase(raw), { ENVIRONMENT: "development" }, dir);
 });
 
 afterEach(() => {
@@ -41,8 +46,8 @@ afterEach(() => {
 });
 
 describe("SQLite behind the Database port (same migrations as D1)", () => {
-  it("applies every migration once", () => {
-    expect(applyMigrations(raw, join(ROOT, "migrations"))).toEqual([]);
+  it("applies every migration once", async () => {
+    expect(await applyMigrations(target(), join(ROOT, "migrations"))).toEqual([]);
     const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name);
     expect(tables).toEqual(expect.arrayContaining(["sources", "documents", "events", "claims", "evidence", "editions"]));
   });
@@ -65,7 +70,7 @@ describe("SQLite behind the Database port (same migrations as D1)", () => {
     expect((await storeIngestedDocument(ctx, source, item)).inserted).toBe(false);
 
     // With the file blob store the original text lives on disk, not in the database
-    const doc = { id: stored.id, r2_key: stored.r2Key, title: "Titular", summary: "Resumen" };
+    const doc = { id: stored.id, blob_key: stored.blobKey, title: "Titular", summary: "Resumen" };
     expect(await getDocumentRawText(ctx, doc)).toBe("Texto original completo de la noticia");
     expect(await getActiveLiveEvents(ctx.db)).toEqual([]);
   });
@@ -81,7 +86,7 @@ describe("SQLite behind the Database port (same migrations as D1)", () => {
     const db = sqliteDatabase(raw);
     await expect(
       db.batch([
-        db.prepare("INSERT INTO editions (id, published_at, snapshot_r2_key, stories_count, sources_count, long_gap_summary) VALUES ('e1', 'x', '', 0, 0, '')"),
+        db.prepare("INSERT INTO editions (id, published_at, snapshot_blob_key, stories_count, sources_count, long_gap_summary) VALUES ('e1', 'x', '', 0, 0, '')"),
         db.prepare("INSERT INTO tabla_inexistente VALUES (1)"),
       ])
     ).rejects.toThrow();
@@ -91,7 +96,7 @@ describe("SQLite behind the Database port (same migrations as D1)", () => {
 
 describe("Node stores", () => {
   it("key-value entries expire after their TTL", async () => {
-    const kv = sqliteKv(raw);
+    const kv = sqlKv(sqliteDatabase(raw));
     await kv.put("a", "1", { ttlSeconds: 60 });
     expect(await kv.get("a")).toBe("1");
     vi.useFakeTimers({ now: Date.now() + 61_000 });
@@ -125,12 +130,13 @@ describe("in-process job scheduler", () => {
       runners: { refresh: async () => Promise.reject(new Error("sin red")) },
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await jobs.start("refresh", { eventIds: [], reason: "manual", startedAt: "x" }, "r-1");
+    await jobs.start("refresh", { eventIds: [], reason: "live_mode", startedAt: "x" }, "r-1");
     await jobs.idle();
     expect(await jobs.status("r-1")).toMatchObject({ status: "errored", error: "sin red" });
 
-    raw.prepare("INSERT INTO jobs (id, name, params, status, created_at, updated_at) VALUES ('old', 'edition', '{}', 'running', 'x', 'x')").run();
+    raw.prepare("INSERT INTO jobs (id, name, params, status, created_at, updated_at) VALUES ('old', 'edition', '{}', 'running', '2000-01-01T00:00:00Z', 'x')").run();
     const restarted = inProcessScheduler(raw, ctx);
+    expect(await restarted.resumePending()).toEqual([]);
     expect(await restarted.status("old")).toMatchObject({ status: "interrupted" });
   });
 });
@@ -188,5 +194,44 @@ describe("LLM usage recording (llm_calls)", () => {
     const res = await handleApiRequest(new Request("http://x/api/admin/llm-usage?hours=48"), { ctx, jobs: inProcessScheduler(raw, ctx) });
     expect(res?.status).toBe(200);
     expect(await res?.json()).toMatchObject({ hours: 48, rows: [], totals: { calls: 0 } });
+  });
+});
+
+describe("durable steps (resume after a restart)", () => {
+  it("skips the steps a previous run already finished and reuses their results", async () => {
+    const db = sqliteDatabase(raw);
+    const quiet = inlineSteps({ baseDelayMs: 1, log: () => {} });
+    await sqlJobScheduler(db, ctx).status("x"); // creates the tables
+    const first = durableSteps(db, "job-1", quiet);
+    expect(await first.do("ingest", async () => ({ docs: 42 }))).toEqual({ docs: 42 });
+
+    // Same job after a crash: «ingest» is not run again, «draft» is
+    const ingest = vi.fn(async () => ({ docs: 0 }));
+    const draft = vi.fn(async () => "ok");
+    const second = durableSteps(db, "job-1", quiet);
+    expect(await second.do("ingest", { retries: 2 }, ingest)).toEqual({ docs: 42 });
+    expect(await second.do("draft", draft)).toBe("ok");
+    expect(ingest).not.toHaveBeenCalled();
+    expect(draft).toHaveBeenCalledOnce();
+  });
+
+  it("resumes a recent job left running by a dead process", async () => {
+    const db = sqliteDatabase(raw);
+    const runs: string[] = [];
+    const edition = vi.fn(async (_c: AppContext, _p: unknown, steps: import("../src/ports/jobs.ts").StepRunner) => {
+      await steps.do("seed", async () => runs.push("seed"));
+      await steps.do("publish", async () => runs.push("publish"));
+      return { ok: true };
+    });
+    const scheduler = sqlJobScheduler(db, ctx, { runners: { edition } });
+    await scheduler.status("x");
+    const now = new Date().toISOString();
+    raw.prepare("INSERT INTO jobs (id, name, params, status, created_at, updated_at) VALUES ('e-1', 'edition', '{}', 'running', ?, ?)").run(now, now);
+    raw.prepare("INSERT INTO job_steps (job_id, name, output, completed_at) VALUES ('e-1', 'seed', '1', ?)").run(now);
+
+    expect(await scheduler.resumePending()).toEqual(["e-1"]);
+    await scheduler.idle();
+    expect(runs).toEqual(["publish"]);
+    expect(await scheduler.status("e-1")).toMatchObject({ status: "complete", output: { ok: true }, stepsCompleted: 0 });
   });
 });

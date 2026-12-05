@@ -178,8 +178,9 @@ async function handleAdminRequest(request: Request, url: URL, { ctx, jobs }: Api
     return jsonResponse({ error: "No autorizado" }, 401, "no-store");
   }
 
+  // `workflowInstanceId` is kept for older scripts; `jobId` is the neutral name
   const started = (id: string) =>
-    jsonResponse({ ok: true, workflowInstanceId: id, statusUrl: `/api/admin/workflows/${id}` }, 202, "no-store");
+    jsonResponse({ ok: true, jobId: id, workflowInstanceId: id, statusUrl: `/api/admin/jobs/${id}` }, 202, "no-store");
 
   // Trigger an on-demand full edition
   if (url.pathname === "/api/admin/run-edition" && request.method === "POST") {
@@ -198,9 +199,10 @@ async function handleAdminRequest(request: Request, url: URL, { ctx, jobs }: Api
     return started(job.id);
   }
 
-  // Inspect a background job's status & output (the path keeps its historical name)
-  if (url.pathname.startsWith("/api/admin/workflows/") && request.method === "GET") {
-    const instanceId = decodeURIComponent(url.pathname.slice("/api/admin/workflows/".length));
+  // Inspect a background job's status & output (/api/admin/workflows/<id> still works as an alias)
+  const jobPath = ["/api/admin/jobs/", "/api/admin/workflows/"].find((p) => url.pathname.startsWith(p));
+  if (jobPath && request.method === "GET") {
+    const instanceId = decodeURIComponent(url.pathname.slice(jobPath.length));
     const status = await jobs.status(instanceId);
     if (!status) {
       return jsonResponse({ error: "Ejecución no encontrada" }, 404, "no-store");
