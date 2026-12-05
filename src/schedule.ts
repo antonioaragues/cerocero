@@ -1,6 +1,6 @@
 /**
  * 3-speed dispatcher (§7). The cron fires every 3 minutes; each tick always runs the zero-LLM
- * radar, and at most one workflow is started:
+ * radar, and at most one background job is started:
  * - :00 and :30 → full edition (every source, clustering, verification, drafting)
  * - :15 and :45 → mid-edition refresh over the fresh radar documents (agencies, official alerts)
  * - any other tick while an event is in «En vivo / Crítico» mode → focused live update
@@ -15,7 +15,7 @@ export function planScheduledAction(scheduledTime: Date, hasLiveEvents: boolean)
   return "radar_only";
 }
 
-/** Deterministic workflow instance IDs so a retried cron tick never starts the same run twice. */
-export function workflowInstanceId(prefix: string, scheduledTime: Date): string {
+/** Deterministic job IDs so a retried cron tick never starts the same run twice. */
+export function jobInstanceId(prefix: string, scheduledTime: Date): string {
   return `${prefix}-${scheduledTime.toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
 }

@@ -126,12 +126,12 @@ export interface ImportanceBreakdown {
   };
 }
 
-export interface EditionWorkflowParams {
+export interface EditionJobParams {
   trigger: "cron" | "manual";
   startedAt: string;
 }
 
-export interface LiveEventWorkflowParams {
+export interface RefreshJobParams {
   /** Events currently in «En vivo / Crítico» mode (may be empty for a scheduled mid-edition refresh) */
   eventIds: string[];
   reason: "live_mode" | "mid_edition_refresh" | "manual";

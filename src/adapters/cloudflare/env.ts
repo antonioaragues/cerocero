@@ -1,4 +1,4 @@
-import type { EditionWorkflowParams, LiveEventWorkflowParams } from "../../types.ts";
+import type { EditionJobParams, RefreshJobParams } from "../../types.ts";
 import type { LlmVars } from "../llm/config.ts";
 
 /** Cloudflare Worker bindings. Only the Cloudflare adapter layer sees this type. */
@@ -10,8 +10,8 @@ export interface Env extends LlmVars {
   EDITION_KV: KVNamespace;
   VECTOR_INDEX?: VectorizeIndex;
   AI?: Ai;
-  EDITION_WORKFLOW: Workflow<EditionWorkflowParams>;
-  LIVE_EVENT_WORKFLOW: Workflow<LiveEventWorkflowParams>;
+  EDITION_WORKFLOW: Workflow<EditionJobParams>;
+  LIVE_EVENT_WORKFLOW: Workflow<RefreshJobParams>;
   ADMIN_TOKEN?: string;
   ENVIRONMENT?: string;
 }

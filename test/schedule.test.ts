@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planScheduledAction, workflowInstanceId } from "../src/schedule.ts";
+import { planScheduledAction, jobInstanceId } from "../src/schedule.ts";
 
 const at = (hhmm: string) => new Date(`2026-11-27T${hhmm}:00Z`);
 
@@ -21,7 +21,7 @@ describe("planScheduledAction (§7 3-speed dispatcher)", () => {
   });
 
   it("builds deterministic instance IDs so retried ticks are idempotent", () => {
-    expect(workflowInstanceId("edition", at("10:30"))).toBe("edition-2026-11-27-10-30");
-    expect(workflowInstanceId("edition", at("10:30"))).toBe(workflowInstanceId("edition", at("10:30")));
+    expect(jobInstanceId("edition", at("10:30"))).toBe("edition-2026-11-27-10-30");
+    expect(jobInstanceId("edition", at("10:30"))).toBe(jobInstanceId("edition", at("10:30")));
   });
 });

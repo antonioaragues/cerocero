@@ -125,10 +125,13 @@ Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de Open
 ## Estructura
 
 ```
-src/index.ts            Worker de Cloudflare: API de lectura, admin y cron
+src/index.ts            Worker de Cloudflare: capa fina sobre la API, los trabajos y el cron
+src/http/api.ts         API de lectura y admin, portable (Request/Response estándar)
+src/jobs/               Trabajos: edición, refresco y pasada del cron, como pasos con reintentos
 src/schedule.ts         Qué hace cada pasada del cron
-src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM
-src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows
+src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM, trabajos
+src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows y su planificador
+src/adapters/inline/    Ejecutor de pasos en proceso, con reintentos (para otros runtimes)
 src/adapters/llm/       Router de modelos por tarea y proveedores (OpenRouter)
 src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
 src/edition/            Ranking de portada y construcción de la instantánea
