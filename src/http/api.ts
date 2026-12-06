@@ -75,7 +75,7 @@ async function getCurrentEdition(ctx: AppContext): Promise<EditionSnapshot | nul
 export async function findPublishedStory(ctx: AppContext, storyId: string): Promise<EditionStoryView | null> {
   return (
     (await getStoryFromLatestEdition(ctx, storyId)) ??
-    (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId) : undefined) ??
+    (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT.storiesById?.[storyId] : undefined) ??
     null
   );
 }

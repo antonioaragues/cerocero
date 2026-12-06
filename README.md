@@ -118,6 +118,14 @@ npm run dev
 
 Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
 
+Para ver la edición de demostración aunque tengas ediciones reales en local (todas las secciones, el resto del día y las fichas):
+
+```bash
+npm run demo
+```
+
+Abre `http://localhost:8788` con una base de datos vacía en `data/demo/`, sin claves y sin planificador.
+
 Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:deepseek/deepseek-v4.1-flash-1017, openai:gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
 
 Proveedores:

@@ -1022,6 +1022,7 @@ async function showStory(id) {
   }
 }
 
+// Edition hours below mirror DEFAULT_SCHEDULE (src/schedule.ts): update both if EDITION_HOURS changes
 function renderMethod() {
   document.title = "Cómo se elabora · cerocero";
   appRoot.innerHTML = `
@@ -1049,7 +1050,7 @@ function renderMethod() {
       <p>El titular y el resumen solo afirman lo confirmado por una prueba primaria competente o por dos informaciones propias independientes. Lo que procede de una sola fuente se atribuye; si hay versiones incompatibles, se recogen ambas con enlace al original.</p>
 
       <h2>Cada cuánto se actualiza</h2>
-      <p>Cada pocos minutos se consultan las fuentes rápidas sin usar ningún modelo de lenguaje. Cada media hora se elabora una edición completa, y a mitad de cada media hora se incorporan las novedades de las fuentes rápidas. Ante un acontecimiento crítico, su ficha se actualiza cada pocos minutos.</p>
+      <p>Hay tres ediciones al día, a las 7:00, las 15:00 y las 23:00 (hora peninsular). En cada una se consultan todas las fuentes, se agrupan los documentos por acontecimiento, se verifican las afirmaciones y se redactan las fichas. Entre edición y edición, las fuentes rápidas se consultan cada pocos minutos sin usar ningún modelo de lenguaje: lo que traen se guarda para la siguiente edición. Si hay una edición nueva mientras lees, la portada te avisa.</p>
 
       <h2>Privacidad</h2>
       <p>Sin cuentas, sin cookies y sin analítica. Lo que se guarda en tu dispositivo, qué recibe el servidor y cómo borrarlo está en <a href="#privacidad">Privacidad</a>.</p>

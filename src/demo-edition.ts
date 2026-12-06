@@ -1,10 +1,12 @@
-import type { EditionSnapshot } from "./types.ts";
+import type { EditionDayItem, EditionSnapshot, EditionStoryView, SectionLabel } from "./types.ts";
 
-/**
- * Fallback seed snapshot served by /api/edition before the first live ingestion run
- * populates KV/D1, so local dev and visual verification work immediately out of the box.
- */
-export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
+/** Hour «HH:MM» of the demo day (26-11-2026, Madrid, UTC+1) as ISO. */
+function demoIso(hhmm: string): string {
+  return new Date(`2026-11-26T${hhmm}:00+01:00`).toISOString();
+}
+
+/** The five full stories of the demo (ficha with body, claims, timeline and sources). */
+const BASE_EDITION: Omit<EditionSnapshot, "compact"> = {
   editionId: "demo-2026-11-26-2000",
   publishedAtIso: "2026-11-26T19:00:00.000Z",
   editionTime: "20:00",
@@ -519,67 +521,385 @@ export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
       ],
     },
   ],
+};
 
-  compact: [
-    {
-      id: "reforma-cercanias",
-      section: "Nacional",
-      headline: "El BOE publica la convocatoria de 4.200 plazas de empleo público para la Administración del Estado",
-      meta: "3 fuentes",
+/**
+ * Shorter stories so every list of the demo looks like a real edition: the rest of the front page,
+ * the sections («Diario»: lead, two more, the side column and «Más de … hoy») and «El resto del día».
+ * Complete enough to open (one confirmed claim, timeline and source), so they never hit the API.
+ */
+interface DemoStorySeed {
+  id: string;
+  section: SectionLabel;
+  headline: string;
+  summary: string;
+  /** Hour of the last update, Madrid time */
+  at: string;
+  sources: number;
+  origins: number;
+  claim: { text: string; proof: string; url: string; official?: boolean };
+  open?: { state: "en-disputa" | "abierto"; text: string };
+  isLive?: boolean;
+}
+
+function demoStory(seed: DemoStorySeed): EditionStoryView {
+  const openLabel = seed.open?.state === "en-disputa" ? "1 cuestión en disputa" : "1 cuestión abierta";
+  const source = { name: seed.claim.proof, detail: "Documento citado en la ficha", url: seed.claim.url };
+  const openClaim = seed.open ? [{ text: seed.open.text, proofLabel: "Ninguna fuente lo ha documentado aún", proofUrl: "" }] : [];
+  return {
+    id: seed.id,
+    section: seed.section,
+    isLive: seed.isLive,
+    headline: seed.headline,
+    summary: seed.summary,
+    meta: [`${seed.sources} fuentes`, seed.open ? openLabel : ""].filter(Boolean).join(" · "),
+    image: null,
+    publishedAt: seed.at,
+    publishedAtIso: demoIso(seed.at),
+    updatedAt: seed.at,
+    updatedAtIso: demoIso(seed.at),
+    sourcesCount: seed.sources,
+    independentOrigins: seed.origins,
+    body: [seed.summary],
+    claims: {
+      confirmado: [{ text: seed.claim.text, proofLabel: seed.claim.proof, proofUrl: seed.claim.url }],
+      segun: [],
+      enDisputa: seed.open?.state === "en-disputa" ? openClaim : [],
+      abierto: seed.open?.state === "abierto" ? openClaim : [],
     },
-    {
-      id: "ue-plataformas",
-      section: "Internacional",
-      headline: "La ONU solicita acceso humanitario continuado para cuatro corredores en Sudán del Sur",
-      meta: "5 fuentes",
+    timeline: [{ time: seed.at, text: seed.claim.text, proof: seed.claim.proof, proofUrl: seed.claim.url }],
+    sources: {
+      oficiales: seed.claim.official ? [source] : [],
+      propia: seed.claim.official ? [] : [source],
+      teletipo: [],
     },
-    {
-      id: "ipc-noviembre",
-      section: "Economía",
-      headline: "El Tesoro coloca 5.100 millones en bonos a diez años con una ligera caída en la rentabilidad",
-      meta: "4 fuentes",
-    },
-    {
-      id: "reforma-cercanias",
-      section: "Nacional",
-      headline: "El Tribunal Supremo fija doctrina sobre los plazos de devolución de gastos hipotecarios",
-      meta: "6 fuentes",
-    },
-    {
-      id: "ue-plataformas",
-      section: "Internacional",
-      headline: "El Parlamento alemán aprueba el presupuesto federal suplementario para infraestructuras energéticas",
-      meta: "4 fuentes",
-    },
-    {
-      id: "ipc-noviembre",
-      section: "Economía",
-      headline: "La producción industrial en España repunta un 1,3% interanual impulsada por bienes intermedios",
-      meta: "3 fuentes",
-    },
-    {
-      id: "calendario-vacunas",
-      section: "Nacional",
-      headline: "La DGT inicia el lunes una campaña de vigilancia de transporte escolar en carreteras secundarias",
-      meta: "2 fuentes",
-    },
-    {
-      id: "ue-plataformas",
-      section: "Internacional",
-      headline: "Francia amplía el calendario de interconexión eléctrica transfronteriza con el norte de España",
-      meta: "5 fuentes · 1 cuestión abierta",
-    },
-    {
-      id: "banco-espana-pib",
-      section: "Economía",
-      headline: "Las exportaciones agroalimentarias españolas alcanzan un máximo acumulado hasta septiembre",
-      meta: "4 fuentes",
-    },
-    {
-      id: "reforma-cercanias",
-      section: "Nacional",
-      headline: "El Consejo de Ministros aprueba el reparto de fondos de prevención de incendios forestales",
-      meta: "5 fuentes",
-    },
-  ],
+    related: [],
+  };
+}
+
+const EXTRA_SEEDS: DemoStorySeed[] = [
+  // Nacional
+  {
+    id: "nac-oposiciones-boe",
+    section: "Nacional",
+    headline: "El BOE publica la convocatoria de 4.200 plazas de empleo público para la Administración del Estado",
+    summary: "La oferta incluye 1.100 plazas de acceso libre para el cuerpo general administrativo y abre el plazo de solicitudes durante 20 días hábiles.",
+    at: "08:10",
+    sources: 3,
+    origins: 2,
+    claim: { text: "La convocatoria suma 4.200 plazas y el plazo de solicitud es de 20 días hábiles.", proof: "BOE", url: "https://www.boe.es/", official: true },
+  },
+  {
+    id: "nac-supremo-hipotecas",
+    section: "Nacional",
+    headline: "El Tribunal Supremo fija doctrina sobre los plazos de devolución de gastos hipotecarios",
+    summary: "La sentencia establece desde cuándo empieza a contar el plazo para reclamar los gastos de formalización de una hipoteca.",
+    at: "13:25",
+    sources: 6,
+    origins: 3,
+    claim: { text: "El plazo empieza a contar desde que el consumidor pudo conocer que la cláusula era abusiva.", proof: "Poder Judicial", url: "https://www.poderjudicial.es/", official: true },
+    open: { state: "abierto", text: "Cuántas reclamaciones pendientes quedan afectadas por la sentencia." },
+  },
+  {
+    id: "nac-incendios-fondos",
+    section: "Nacional",
+    headline: "El Consejo de Ministros aprueba el reparto de fondos de prevención de incendios forestales",
+    summary: "Las comunidades autónomas recibirán 120 millones para desbroce, cortafuegos y vigilancia antes de la campaña de verano.",
+    at: "14:50",
+    sources: 5,
+    origins: 3,
+    claim: { text: "El reparto aprobado asciende a 120 millones de euros.", proof: "La Moncloa", url: "https://www.lamoncloa.gob.es/", official: true },
+    open: { state: "en-disputa", text: "Si el criterio de reparto favorece a las comunidades con menos superficie forestal." },
+  },
+  {
+    id: "nac-dgt-escolar",
+    section: "Nacional",
+    headline: "La DGT inicia el lunes una campaña de vigilancia de transporte escolar en carreteras secundarias",
+    summary: "Durante una semana se revisarán la documentación de los autobuses, los tiempos de conducción y el uso de cinturones.",
+    at: "11:40",
+    sources: 2,
+    origins: 1,
+    claim: { text: "La campaña dura una semana y se centra en carreteras secundarias.", proof: "DGT", url: "https://www.dgt.es/", official: true },
+  },
+  // Internacional
+  {
+    id: "int-onu-sudan",
+    section: "Internacional",
+    headline: "La ONU solicita acceso humanitario continuado para cuatro corredores en Sudán del Sur",
+    summary: "La Oficina de Coordinación de Asuntos Humanitarios pide garantías para el paso de convoyes durante la estación seca.",
+    at: "12:30",
+    sources: 5,
+    origins: 3,
+    claim: { text: "La petición afecta a cuatro corredores de suministro.", proof: "OCHA", url: "https://www.unocha.org/", official: true },
+    open: { state: "abierto", text: "Si las partes aceptarán un alto el fuego en los corredores." },
+  },
+  {
+    id: "int-alemania-presupuesto",
+    section: "Internacional",
+    headline: "El Parlamento alemán aprueba el presupuesto federal suplementario para infraestructuras energéticas",
+    summary: "El crédito adicional financia redes eléctricas y almacenamiento, y se aprobó con el apoyo de la coalición de gobierno.",
+    at: "15:05",
+    sources: 4,
+    origins: 3,
+    claim: { text: "El Bundestag aprobó el presupuesto suplementario.", proof: "Deutsche Welle", url: "https://www.dw.com/es/" },
+  },
+  {
+    id: "int-francia-interconexion",
+    section: "Internacional",
+    headline: "Francia amplía el calendario de interconexión eléctrica transfronteriza con el norte de España",
+    summary: "El operador francés retrasa a 2029 la puesta en servicio de la línea por el golfo de Bizkaia.",
+    at: "10:20",
+    sources: 5,
+    origins: 3,
+    claim: { text: "La puesta en servicio pasa a 2029.", proof: "Red Eléctrica", url: "https://www.ree.es/", official: true },
+    open: { state: "en-disputa", text: "Si el retraso se debe a la tramitación ambiental o a los costes." },
+  },
+  {
+    id: "int-otan-defensa",
+    section: "Internacional",
+    headline: "Los ministros de Defensa de la OTAN se reúnen en Bruselas para revisar el gasto en munición",
+    summary: "La reunión prepara los compromisos de producción conjunta que se aprobarán en la próxima cumbre.",
+    at: "17:10",
+    sources: 3,
+    origins: 2,
+    claim: { text: "La reunión se celebra en Bruselas y trata el gasto en munición.", proof: "OTAN", url: "https://www.nato.int/", official: true },
+  },
+  // Economía
+  {
+    id: "eco-tesoro-bonos",
+    section: "Economía",
+    headline: "El Tesoro coloca 5.100 millones en bonos a diez años con una ligera caída en la rentabilidad",
+    summary: "La demanda duplicó la oferta y el interés medio bajó dos centésimas respecto a la subasta anterior.",
+    at: "11:05",
+    sources: 4,
+    origins: 2,
+    claim: { text: "El Tesoro adjudicó 5.100 millones en bonos a diez años.", proof: "Tesoro Público", url: "https://www.tesoro.es/", official: true },
+  },
+  {
+    id: "eco-produccion-industrial",
+    section: "Economía",
+    headline: "La producción industrial en España repunta un 1,3% interanual impulsada por bienes intermedios",
+    summary: "El índice corrige por calendario y deja atrás dos meses de descensos.",
+    at: "09:00",
+    sources: 3,
+    origins: 2,
+    claim: { text: "La producción industrial creció un 1,3% interanual.", proof: "INE", url: "https://www.ine.es/", official: true },
+  },
+  {
+    id: "eco-exportaciones-agro",
+    section: "Economía",
+    headline: "Las exportaciones agroalimentarias españolas alcanzan un máximo acumulado hasta septiembre",
+    summary: "Frutas, hortalizas y aceite de oliva explican la mayor parte del crecimiento.",
+    at: "10:45",
+    sources: 4,
+    origins: 2,
+    claim: { text: "Las exportaciones agroalimentarias marcan un máximo acumulado hasta septiembre.", proof: "Ministerio de Agricultura", url: "https://www.mapa.gob.es/", official: true },
+  },
+  // Tecnología
+  {
+    id: "tec-incibe-sms",
+    section: "Tecnología",
+    headline: "INCIBE alerta de una campaña de SMS que suplanta a entidades bancarias",
+    summary: "Los mensajes avisan de un supuesto cargo y enlazan a una web que imita la del banco para robar las claves.",
+    at: "16:20",
+    sources: 4,
+    origins: 2,
+    claim: { text: "INCIBE ha detectado una campaña de SMS que suplanta a bancos.", proof: "INCIBE", url: "https://www.incibe.es/", official: true },
+  },
+  {
+    id: "tec-aesia-registro",
+    section: "Tecnología",
+    headline: "La agencia española de supervisión de la IA abre el registro de sistemas de alto riesgo",
+    summary: "Las empresas que usen inteligencia artificial en contratación, crédito o educación deberán inscribir sus sistemas.",
+    at: "12:00",
+    sources: 5,
+    origins: 3,
+    claim: { text: "El registro afecta a sistemas de alto riesgo según el reglamento europeo.", proof: "AESIA", url: "https://aesia.digital.gob.es/", official: true },
+    open: { state: "abierto", text: "Qué sanciones habrá por no inscribir un sistema a tiempo." },
+  },
+  {
+    id: "tec-5g-industrial",
+    section: "Tecnología",
+    headline: "Transformación Digital adjudica la banda de 26 GHz para redes 5G en entornos industriales",
+    summary: "Las licencias permiten a fábricas y puertos montar redes privadas de alta capacidad.",
+    at: "13:10",
+    sources: 3,
+    origins: 2,
+    claim: { text: "La banda de 26 GHz se adjudica para redes 5G industriales.", proof: "Ministerio para la Transformación Digital", url: "https://digital.gob.es/", official: true },
+  },
+  {
+    id: "tec-fibra-cnmc",
+    section: "Tecnología",
+    headline: "La CNMC informa de que la fibra hasta el hogar supera los 17 millones de accesos",
+    summary: "El cobre ya representa menos del 3% de las líneas de banda ancha fija.",
+    at: "10:00",
+    sources: 3,
+    origins: 2,
+    claim: { text: "Los accesos de fibra hasta el hogar superan los 17 millones.", proof: "CNMC", url: "https://www.cnmc.es/", official: true },
+  },
+  {
+    id: "tec-nis2-guia",
+    section: "Tecnología",
+    headline: "El CCN publica una guía para notificar incidentes de ciberseguridad bajo la directiva NIS2",
+    summary: "La guía fija plazos y formularios para las entidades obligadas.",
+    at: "17:35",
+    sources: 2,
+    origins: 1,
+    claim: { text: "La guía fija plazos de notificación de incidentes.", proof: "CCN-CERT", url: "https://www.ccn-cert.cni.es/", official: true },
+  },
+  // Ciencia
+  {
+    id: "cien-gripe",
+    section: "Ciencia",
+    headline: "Sanidad da por iniciada la temporada de gripe con 62 casos por 100.000 habitantes",
+    summary: "La incidencia supera el umbral epidémico dos semanas antes que el año pasado.",
+    at: "14:15",
+    sources: 5,
+    origins: 3,
+    claim: { text: "La incidencia es de 62 casos por 100.000 habitantes.", proof: "Instituto de Salud Carlos III", url: "https://www.isciii.es/", official: true },
+    open: { state: "abierto", text: "Si el pico llegará antes de Navidad." },
+  },
+  {
+    id: "cien-omm-calor",
+    section: "Ciencia",
+    headline: "La OMM sitúa 2026 entre los tres años más cálidos desde que hay registros",
+    summary: "El informe provisional atribuye la anomalía a la combinación del calentamiento global y el fenómeno de El Niño.",
+    at: "11:30",
+    sources: 6,
+    origins: 4,
+    claim: { text: "2026 está entre los tres años más cálidos registrados.", proof: "OMM", url: "https://wmo.int/es", official: true },
+    open: { state: "en-disputa", text: "Si 2026 será el año más cálido en España: los cálculos de AEMET y del informe difieren." },
+  },
+  {
+    id: "cien-csic-sequia",
+    section: "Ciencia",
+    headline: "El CSIC presenta un mapa de riesgo de sequía para las cuencas del sureste",
+    summary: "El modelo combina precipitación, temperatura y extracciones de agua para anticipar el riesgo a seis meses.",
+    at: "09:40",
+    sources: 3,
+    origins: 2,
+    claim: { text: "El mapa anticipa el riesgo de sequía a seis meses.", proof: "CSIC", url: "https://www.csic.es/", official: true },
+  },
+  {
+    id: "cien-esa-hielo",
+    section: "Ciencia",
+    headline: "La ESA confirma para la primavera de 2027 el lanzamiento de su satélite de observación del hielo",
+    summary: "La misión medirá el grosor del hielo marino y de los glaciares con un radar de doble frecuencia.",
+    at: "15:50",
+    sources: 3,
+    origins: 2,
+    claim: { text: "El lanzamiento se prevé en la primavera de 2027.", proof: "ESA", url: "https://www.esa.int/", official: true },
+  },
+  {
+    id: "cien-aemet-fin-lluvias",
+    section: "Ciencia",
+    headline: "AEMET prevé el fin del episodio de lluvias intensas en el litoral mediterráneo para el sábado",
+    summary: "Las precipitaciones remitirán de norte a sur a partir de la madrugada.",
+    at: "18:05",
+    sources: 2,
+    origins: 1,
+    claim: { text: "El episodio de lluvias terminará el sábado.", proof: "AEMET", url: "https://www.aemet.es/", official: true },
+  },
+  // Cultura
+  {
+    id: "cul-prado-horario",
+    section: "Cultura",
+    headline: "El Museo del Prado amplía en enero su horario gratuito de los domingos por la tarde",
+    summary: "La entrada gratuita empezará una hora antes y se mantendrá el acceso con reserva previa.",
+    at: "12:45",
+    sources: 3,
+    origins: 2,
+    claim: { text: "El horario gratuito empieza una hora antes a partir de enero.", proof: "Museo del Prado", url: "https://www.museodelprado.es/", official: true },
+  },
+  {
+    id: "cul-bne-partituras",
+    section: "Cultura",
+    headline: "La Biblioteca Nacional digitaliza 40.000 partituras históricas y las abre en su web",
+    summary: "La colección incluye zarzuela, música religiosa y cuadernos de canciones populares de los siglos XVIII y XIX.",
+    at: "10:30",
+    sources: 2,
+    origins: 2,
+    claim: { text: "Se han digitalizado 40.000 partituras.", proof: "Biblioteca Nacional de España", url: "https://www.bne.es/", official: true },
+  },
+  {
+    id: "cul-bic-molinos",
+    section: "Cultura",
+    headline: "Cultura inicia la declaración como Bien de Interés Cultural de los molinos de viento de La Mancha",
+    summary: "El expediente protege 34 molinos y su entorno paisajístico.",
+    at: "16:00",
+    sources: 3,
+    origins: 2,
+    claim: { text: "El expediente incluye 34 molinos.", proof: "Ministerio de Cultura", url: "https://www.cultura.gob.es/", official: true },
+    open: { state: "abierto", text: "Qué limitaciones tendrán las instalaciones eólicas cercanas." },
+  },
+  {
+    id: "cul-ine-gasto",
+    section: "Cultura",
+    headline: "El gasto de los hogares en cultura creció un 4% en 2025, según el anuario de estadísticas culturales",
+    summary: "Los libros y los espectáculos en directo explican la mayor parte del aumento.",
+    at: "09:20",
+    sources: 2,
+    origins: 1,
+    claim: { text: "El gasto de los hogares en cultura creció un 4% en 2025.", proof: "Ministerio de Cultura", url: "https://www.cultura.gob.es/", official: true },
+  },
+];
+const EXTRA_STORIES = EXTRA_SEEDS.map(demoStory);
+
+/** The rest of «Lo importante», after the five featured stories, by importance. */
+const DEMO_COMPACT_IDS = [
+  "nac-oposiciones-boe",
+  "int-onu-sudan",
+  "eco-tesoro-bonos",
+  "tec-incibe-sms",
+  "nac-supremo-hipotecas",
+  "cien-gripe",
+];
+
+/** Each section's list by importance; the remaining stories of the section go to «Más de … hoy». */
+const DEMO_SECTIONS: Partial<Record<SectionLabel, string[]>> = {
+  Nacional: ["reforma-cercanias", "calendario-vacunas", "nac-oposiciones-boe", "nac-supremo-hipotecas", "nac-incendios-fondos"],
+  Internacional: ["ue-plataformas", "int-onu-sudan", "int-alemania-presupuesto", "int-francia-interconexion"],
+  Economía: ["ipc-noviembre", "banco-espana-pib", "eco-tesoro-bonos", "eco-produccion-industrial"],
+  Tecnología: ["tec-incibe-sms", "tec-aesia-registro", "tec-5g-industrial", "tec-fibra-cnmc"],
+  Ciencia: ["cien-gripe", "cien-omm-calor", "cien-csic-sequia", "cien-esa-hielo"],
+  // Three stories only: the «Diario» layout without its left column
+  Cultura: ["cul-prado-horario", "cul-bne-partituras", "cul-bic-molinos"],
+};
+
+const featuredStories: EditionStoryView[] = BASE_EDITION.featured.map((story) => ({
+  ...story,
+  publishedAtIso: story.publishedAtIso ?? demoIso(story.publishedAt),
+  updatedAtIso: story.updatedAtIso ?? demoIso(story.updatedAt),
+}));
+const storiesById = Object.fromEntries([...featuredStories, ...EXTRA_STORIES].map((story) => [story.id, story]));
+const onFront = new Set([...featuredStories.map((s) => s.id), ...DEMO_COMPACT_IDS]);
+
+/**
+ * Fallback seed snapshot served by /api/edition before the first live ingestion run
+ * populates KV/D1, so local dev and visual verification work immediately out of the box.
+ * Same shape as a real edition (src/edition/snapshot.ts): every list resolves through storiesById.
+ */
+export const DEMO_EDITION_SNAPSHOT: EditionSnapshot = {
+  ...BASE_EDITION,
+  featured: featuredStories,
+  compact: DEMO_COMPACT_IDS.map((id) => {
+    const story = storiesById[id]!;
+    return { id, section: story.section, headline: story.headline, meta: story.meta };
+  }),
+  sections: DEMO_SECTIONS,
+  // «El resto del día»: everything not on the front page, newest first
+  day: EXTRA_STORIES.filter((story) => !onFront.has(story.id))
+    .sort((a, b) => Date.parse(b.updatedAtIso!) - Date.parse(a.updatedAtIso!))
+    .map(
+      (story): EditionDayItem => ({
+        id: story.id,
+        section: story.section,
+        headline: story.headline,
+        summary: story.summary,
+        meta: story.meta,
+        updatedAt: story.updatedAt,
+        updatedAtIso: story.updatedAtIso!,
+      })
+    ),
+  storiesById,
 };
