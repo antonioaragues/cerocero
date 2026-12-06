@@ -187,6 +187,8 @@ export interface EditionStoryView {
   credit?: string;
   creditUrl?: string;
   publishedAt: string;
+  /** ISO time of first publication (share metadata: article:published_time) */
+  publishedAtIso?: string;
   updatedAt: string;
   updatedAtIso?: string;
   sourcesCount: number;

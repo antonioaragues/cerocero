@@ -1,4 +1,4 @@
-import type { EditionSnapshot } from "../types.ts";
+import type { EditionSnapshot, EditionStoryView } from "../types.ts";
 import type { AppContext } from "../ports/context.ts";
 import type { JobScheduler } from "../ports/jobs.ts";
 import { SOURCE_CATALOG } from "../sources/catalog.ts";
@@ -71,6 +71,15 @@ async function getCurrentEdition(ctx: AppContext): Promise<EditionSnapshot | nul
   return (await getLatestEditionSnapshot(ctx)) ?? (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT : null);
 }
 
+/** A story ficha of the latest published edition (the demo edition only in local development). */
+export async function findPublishedStory(ctx: AppContext, storyId: string): Promise<EditionStoryView | null> {
+  return (
+    (await getStoryFromLatestEdition(ctx, storyId)) ??
+    (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId) : undefined) ??
+    null
+  );
+}
+
 export async function handleApiRequest(request: Request, { ctx, jobs }: ApiDeps): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/")) return null;
@@ -134,10 +143,7 @@ export async function handleApiRequest(request: Request, { ctx, jobs }: ApiDeps)
   // Individual story ficha endpoint
   if (url.pathname.startsWith("/api/stories/") && request.method === "GET") {
     const storyId = decodeURIComponent(url.pathname.slice("/api/stories/".length));
-    const story =
-      (await getStoryFromLatestEdition(ctx, storyId)) ??
-      (isDemoFallbackAllowed(ctx) ? DEMO_EDITION_SNAPSHOT.featured.find((s) => s.id === storyId) : undefined) ??
-      null;
+    const story = await findPublishedStory(ctx, storyId);
 
     if (!story) {
       return jsonResponse({ error: "Acontecimiento no encontrado" }, 404, "no-store");

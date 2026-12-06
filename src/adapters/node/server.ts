@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
-import { handleApiRequest, type ApiDeps } from "../../http/api.ts";
+import type { ApiDeps } from "../../http/api.ts";
+import { handleAppRequest } from "../../http/app.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -85,14 +86,14 @@ export async function serveStatic(appRoot: string, pathname: string): Promise<Re
   });
 }
 
-/** HTTP server: the portable API first, then the PWA. */
+/** HTTP server: the portable API and share pages first, then the PWA. */
 export function createHttpServer(deps: ApiDeps, appRoot: string): Server {
   return createServer(async (req, res) => {
     const method = req.method ?? "GET";
     try {
       const request = await toWebRequest(req);
       const response =
-        (await handleApiRequest(request, deps)) ?? (await serveStatic(appRoot, new URL(request.url).pathname));
+        (await handleAppRequest(request, deps)) ?? (await serveStatic(appRoot, new URL(request.url).pathname));
       await writeResponse(res, response, method);
     } catch (err) {
       console.error(JSON.stringify({ event: "http_error", url: req.url, error: err instanceof Error ? err.message : String(err) }));

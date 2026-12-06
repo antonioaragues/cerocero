@@ -155,6 +155,12 @@ describe("Node HTTP server", () => {
       expect((await fetch(`${base}/app.js`)).headers.get("content-type")).toContain("javascript");
       expect((await fetch(`${base}/seccion/nacional`)).status).toBe(200); // SPA fallback
       expect((await fetch(`${base}/no-existe.png`)).status).toBe(404);
+      // Shareable story page with its own metadata, and cerocero's preview image
+      const storyId = DEMO_EDITION_SNAPSHOT.featured[0]!.id;
+      const share = await fetch(`${base}/historia/${storyId}`);
+      expect(share.status).toBe(200);
+      expect(await share.text()).toContain(`<meta property="og:url" content="${base}/historia/${storyId}">`);
+      expect((await fetch(`${base}/og/portada.png`)).headers.get("content-type")).toBe("image/png");
       expect((await fetch(`${base}/api/admin/republish`, { method: "POST" })).status).toBe(200);
     } finally {
       await new Promise((r) => server.close(r));

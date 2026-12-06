@@ -11,10 +11,11 @@ export default defineConfig(({ mode }) => ({
     // Only applied when deploying to production.
     domains: mode === "production" ? ["cerocero.org", "www.cerocero.org"] : [],
 
-    // Workers Static Assets: Vite serves root index.html + public/, routing /api/* to the Worker first
+    // Workers Static Assets: Vite serves root index.html + public/, routing /api/* and the shareable
+    // story pages (/historia/<id>, Open Graph metadata for social networks) to the Worker first
     assets: {
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*"],
+      runWorkerFirst: ["/api/*", "/historia/*"],
     },
 
     // Workers Logs & Traces enabled per Cloudflare best practices

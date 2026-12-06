@@ -43,7 +43,9 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE_NAME);
       try {
         const response = await fetch(request);
-        if (response.ok && response.status === 200) {
+        // Shared story links (/historia/<id>) are a hand-off page, never the app shell
+        const isSharePage = request.mode === "navigate" && url.pathname.startsWith("/historia/");
+        if (response.ok && response.status === 200 && !isSharePage) {
           // Navigations are stored under "/" so any deep link opens offline
           const key = request.mode === "navigate" ? "/" : request;
           cache.put(key, response.clone());

@@ -100,6 +100,11 @@ function storyHref(id) {
   return `#historia/${encodeURIComponent(id)}`;
 }
 
+/** Real path for sharing: crawlers ignore the hash, /historia/<id> carries the story's metadata. */
+function storyShareUrl(id) {
+  return `${location.origin}/historia/${encodeURIComponent(id)}`;
+}
+
 function listHref(list) {
   if (list === "Portada") return "#";
   if (list === "Día") return "#dia";
@@ -455,6 +460,7 @@ function briefItem(story, { lead = false, withSection = true } = {}) {
           <p class="brief-meta">${verificationLine(story)}</p>
         </div>
       </a>
+      ${iconButton("share", story.id)}
     </li>`;
 }
 
@@ -471,6 +477,7 @@ function dayRow(item) {
           } · ${esc(item.meta)}</span>
         </span>
       </a>
+      ${iconButton("share", item.id)}
     </li>`;
 }
 
@@ -594,6 +601,7 @@ function sectionItem(story, { size = "md", image = false } = {}) {
         <p class="sec-summary">${esc(story.summary)}</p>
         <p class="brief-meta">${verificationLine(story)}</p>
       </a>
+      ${iconButton("share", story.id)}
     </article>`;
 }
 
@@ -740,21 +748,27 @@ function sourcesGroup(title, items) {
       .join("")}</ul>`;
 }
 
+/** «Anterior / Siguiente» within the list the reader came from, with the position in that list. */
 function pager(storyId) {
   let ids = state.listContext.ids.length ? state.listContext.ids : frontStories().map((s) => s.id);
+  let listLabel = LIST_LABELS[state.listContext.list] || state.listContext.list;
   // Opened from «El resto del día» (or a related link): page through the whole day instead
-  if (!ids.includes(storyId)) ids = wholeDay().map((i) => i.id);
+  if (!ids.includes(storyId)) {
+    ids = wholeDay().map((i) => i.id);
+    listLabel = LIST_LABELS.Día;
+  }
   const idx = ids.indexOf(storyId);
-  if (idx === -1) return { html: "", position: "" };
+  if (idx === -1) return "";
   const label = (id) => storyById(id)?.headline || state.data.day?.find((i) => i.id === id)?.headline || "";
   const prevId = ids[idx - 1];
   const nextId = ids[idx + 1];
   const html = `
     <nav class="pager" aria-label="Más historias">
+      <p class="pager-pos tabular">Historia ${idx + 1} de ${ids.length} en ${esc(listLabel)}</p>
       ${prevId ? `<a class="prev" href="${storyHref(prevId)}"><small>← Anterior</small><span>${esc(label(prevId))}</span></a>` : ""}
       ${nextId ? `<a class="next" href="${storyHref(nextId)}"><small>Siguiente →</small><span>${esc(label(nextId))}</span></a>` : ""}
     </nav>`;
-  return { html, position: `${idx + 1} de ${ids.length}` };
+  return html;
 }
 
 function renderStoryNotFound() {
@@ -773,7 +787,7 @@ function renderStory(story) {
   markStorySeen(story.id);
   renderSideSources(story);
 
-  const { html: pagerHtml, position } = pager(story.id);
+  const pagerHtml = pager(story.id);
   const backLabel = LIST_LABELS[state.listContext.list] || state.listContext.list;
   const c = story.claims || {};
 
@@ -781,7 +795,9 @@ function renderStory(story) {
     <article>
       <div class="story-nav">
         <a class="back" href="${esc(state.lastListHash)}">← ${esc(backLabel)}</a>
-        ${position ? `<span class="tabular">${esc(position)}</span>` : ""}
+        <span class="story-nav-end">
+          ${shareMenu(story.id)}
+        </span>
       </div>
 
       ${kicker(story)}
@@ -860,6 +876,107 @@ function renderStory(story) {
 
       ${pagerHtml}
     </article>`;
+}
+
+/* --------------------------------------------------------------------------
+   Sharing, with icon buttons: nothing is loaded from social networks, the link is all they get.
+   - Ficha: copy the link with one click; the arrow beside it opens more ways (title and link,
+     the system share sheet where there is one, e-mail).
+   - Lists (front page, sections, the whole day): a share icon on every story, outside its link.
+     It opens the system share sheet (phones) or copies the link.
+   -------------------------------------------------------------------------- */
+
+const ICONS = {
+  copy: `<svg class="i-main" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10.5" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h2"/></svg>`,
+  share: `<svg class="i-main" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 12.5V2.75M6.75 6 10 2.75 13.25 6"/><path d="M7 8.75H5.75A1.75 1.75 0 0 0 4 10.5v5.25c0 .97.78 1.75 1.75 1.75h8.5c.97 0 1.75-.78 1.75-1.75V10.5c0-.97-.78-1.75-1.75-1.75H13"/></svg>`,
+  check: `<svg class="i-check" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4.5 10.5 8.25 14 15.5 6.5"/></svg>`,
+  chev: `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m5 8 5 5 5-5"/></svg>`,
+  link: `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M8.5 11.5a3 3 0 0 0 4.24 0l2.83-2.83a3 3 0 0 0-4.24-4.24l-.7.7"/><path d="M11.5 8.5a3 3 0 0 0-4.24 0l-2.83 2.83a3 3 0 0 0 4.24 4.24l.7-.7"/></svg>`,
+  text: `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 5h12M4 9h12M4 13h8"/></svg>`,
+  mail: `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="4.5" width="14" height="11" rx="2"/><path d="m3.5 6 6.5 5 6.5-5"/></svg>`,
+};
+
+const SHARE_LABELS = { copy: "Copiar enlace", share: "Compartir" };
+
+function iconButton(act, id) {
+  const label = SHARE_LABELS[act];
+  return `<button type="button" class="ib" data-share-act="${act}" data-story="${esc(id)}" data-tip="${label}" aria-label="${label}">${ICONS[act]}${ICONS.check}</button>`;
+}
+
+function shareMenu(id) {
+  const canShare = typeof navigator.share === "function";
+  const item = (act, icon, label) =>
+    `<button type="button" role="menuitem" data-share-act="${act}" data-story="${esc(id)}">${ICONS[icon].replace('class="i-main" ', "")}${label}</button>`;
+  return `
+    <span class="share-split">
+      ${iconButton("copy", id)}<button type="button" class="ib chev" data-share-menu aria-haspopup="menu" aria-expanded="false" aria-label="Más formas de compartir">${ICONS.chev}</button>
+      <span class="share-menu" role="menu" hidden>
+        ${item("copy", "link", "Copiar enlace")}
+        ${item("copy-text", "text", "Copiar titular y enlace")}
+        <hr>
+        ${canShare ? item("share", "share", "Compartir…") : ""}
+        ${item("mail", "mail", "Enviar por correo")}
+      </span>
+    </span>`;
+}
+
+function announce(text) {
+  const live = document.getElementById("share-status");
+  if (!live) return;
+  live.textContent = "";
+  // A fresh text node so screen readers repeat the message on every copy
+  setTimeout(() => (live.textContent = text), 50);
+}
+
+/** piopio-style confirmation: the icon turns into a check and the tooltip says what happened. */
+function confirmShare(button, text) {
+  button.dataset.tipDefault ??= button.dataset.tip || "";
+  button.dataset.tip = text;
+  button.classList.add("is-done");
+  announce(text);
+  clearTimeout(button._shareTimer);
+  button._shareTimer = setTimeout(() => {
+    button.dataset.tip = button.dataset.tipDefault;
+    button.classList.remove("is-done");
+  }, 1800);
+}
+
+function closeShareMenus() {
+  document.querySelectorAll(".share-menu").forEach((m) => (m.hidden = true));
+  document.querySelectorAll("[data-share-menu]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+}
+
+async function copyText(text, button, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    confirmShare(button, done);
+  } catch {
+    window.prompt("Copia el enlace de la historia:", text);
+  }
+}
+
+async function runShareAction(act, id, trigger) {
+  const url = storyShareUrl(id);
+  const title = storyById(id)?.headline || document.querySelector(".story-headline")?.textContent || "cerocero";
+  // Menu items confirm on the visible copy button
+  const button = trigger.closest(".share-split")?.querySelector('.ib[data-share-act="copy"]') || trigger;
+  closeShareMenus();
+  if (act === "share" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, url });
+    } catch (err) {
+      if (err && err.name === "AbortError") return; // the reader closed the share sheet
+      await copyText(url, button, "Enlace copiado");
+    }
+    return;
+  }
+  if (act === "mail") {
+    location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(`${title}\n${url}`)}`;
+    return;
+  }
+  if (act === "copy-text") return copyText(`${title}\n${url}`, button, "Titular y enlace copiados");
+  // copy, or share without a system share sheet
+  return copyText(url, button, "Enlace copiado");
 }
 
 async function showStory(id) {
@@ -966,8 +1083,27 @@ function onRouteChange() {
 }
 
 window.addEventListener("hashchange", onRouteChange);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeShareMenus();
+});
 
 document.addEventListener("click", (event) => {
+  const menuBtn = event.target.closest("[data-share-menu]");
+  if (menuBtn) {
+    const menu = menuBtn.parentElement.querySelector(".share-menu");
+    const open = menu.hidden;
+    closeShareMenus();
+    menu.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("button")?.focus();
+    return;
+  }
+  const shareBtn = event.target.closest("[data-share-act]");
+  if (shareBtn) {
+    runShareAction(shareBtn.dataset.shareAct, shareBtn.dataset.story, shareBtn);
+    return;
+  }
+  if (!event.target.closest(".share-menu")) closeShareMenus();
   if (event.target.closest("[data-dismiss-legend]")) {
     state.legendDismissed = true;
     renderSideDefault();
@@ -1099,7 +1235,14 @@ function renderLoadError(noEditionYet) {
 
 let visitContextComputed = false;
 
+/** Opened through a shared link without its hand-off script (offline copy): use the hash route. */
+function adoptSharePath() {
+  const match = location.pathname.match(/^\/historia\/([^/]+)\/?$/);
+  if (match && !location.hash) history.replaceState(null, "", `/#historia/${match[1]}`);
+}
+
 async function bootstrap() {
+  adoptSharePath();
   if (!visitContextComputed) {
     computeVisitContext();
     visitContextComputed = true;

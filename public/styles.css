@@ -645,6 +645,241 @@ a {
   color: var(--accent);
 }
 
+/* Share (piopio-style icon buttons): icon only in muted ink, a sunk chip on hover, a check when
+   done. The ficha has copy + menu in its top bar; every story in a list has a share icon. */
+.story-nav-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ib {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 140ms var(--ease), color 140ms var(--ease), opacity 140ms var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ib svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ib:hover,
+.ib:focus-visible,
+.ib[aria-expanded="true"] {
+  background: var(--paper-sunk);
+  color: var(--ink);
+}
+
+.ib .i-check {
+  display: none;
+}
+
+.ib.is-done {
+  color: var(--state-confirmed);
+}
+
+.ib.is-done .i-main {
+  display: none;
+}
+
+.ib.is-done .i-check {
+  display: block;
+  animation: share-pop 220ms var(--ease);
+}
+
+@keyframes share-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+/* Tooltip naming the action; it also confirms («Enlace copiado»). Below the icon and aligned to
+   its right edge: share icons always sit at the right of their row, under the sticky header. */
+.ib[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  transform: translateY(-2px);
+  padding: 0.25rem 0.5rem;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 500 0.75rem/1.2 var(--sans);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease), transform 120ms var(--ease);
+  z-index: 30;
+}
+
+.ib[data-tip]:hover::after,
+.ib[data-tip]:focus-visible::after,
+.ib.is-done[data-tip]::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ib[aria-expanded="true"]::after {
+  opacity: 0 !important;
+}
+
+@media (hover: none) {
+  .ib[data-tip]:not(.is-done)::after {
+    display: none;
+  }
+}
+
+/* Ficha: copy the link, the arrow opens more ways to share */
+.share-split {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-right: -0.4rem;
+  border-radius: 6px;
+}
+
+.share-split:hover {
+  background: var(--paper-sunk);
+}
+
+.share-split:hover .ib {
+  background: transparent;
+}
+
+.share-split .ib {
+  width: 1.9rem;
+}
+
+.share-split .ib.chev {
+  width: 1.1rem;
+}
+
+.share-split .ib.chev svg {
+  width: 0.7rem;
+  height: 0.7rem;
+  stroke-width: 2;
+}
+
+.share-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: block;
+  min-width: 15rem;
+  padding: 0.3rem;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--rule), 0 12px 28px rgb(16 23 42 / 0.12);
+  font: 400 0.875rem/1.3 var(--sans);
+  color: var(--ink);
+}
+
+.share-menu[hidden] {
+  display: none;
+}
+
+.share-menu button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.share-menu button:hover,
+.share-menu button:focus-visible {
+  background: var(--paper-sunk);
+  outline: none;
+}
+
+.share-menu svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.share-menu hr {
+  margin: 0.3rem 0.4rem;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* Lists: a share icon on every story, outside its link (a button cannot sit inside a link).
+   With a mouse it shows on hover; on touch screens it is always there. */
+.brief-item,
+.sec-story,
+.day-row {
+  position: relative;
+}
+
+.brief-item > .ib,
+.sec-story > .ib {
+  position: absolute;
+  right: -0.4rem;
+  bottom: 0.7rem;
+}
+
+.day-row > .ib {
+  position: absolute;
+  right: -0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.brief-item .brief-meta,
+.sec-story .brief-meta,
+.day-row a {
+  padding-right: 2.25rem;
+}
+
+@media (hover: hover) {
+  .brief-item > .ib,
+  .sec-story > .ib,
+  .day-row > .ib {
+    opacity: 0;
+  }
+
+  .brief-item:hover > .ib,
+  .sec-story:hover > .ib,
+  .day-row:hover > .ib,
+  .ib:focus-visible,
+  .ib.is-done {
+    opacity: 1;
+  }
+}
+
 .back:hover,
 .back:focus-visible {
   text-decoration: underline;
@@ -902,6 +1137,13 @@ a {
   margin-top: 2.25rem;
   padding-top: 1rem;
   border-top: 1px solid var(--ink);
+}
+
+.pager-pos {
+  grid-column: 1 / -1;
+  margin: 0 0 -0.35rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }
 
 .pager a {

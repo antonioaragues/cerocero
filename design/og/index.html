@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>cerocero · Imágenes de vista previa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    body { margin: 0; padding: 2rem; background: #ececea; font: 400 1rem/1.5 -apple-system, system-ui, sans-serif; color: #1d1f1e; }
+    h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
+    p { max-width: 70ch; color: #5c605d; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 1.5rem; margin-top: 1.5rem; }
+    figure { margin: 0; }
+    canvas { display: block; width: 100%; height: auto; box-shadow: 0 0 0 1px #d4d6d1; border-radius: 8px; background: #fff; }
+    figcaption { display: flex; justify-content: space-between; margin-top: 0.4rem; font-size: 0.875rem; }
+  </style>
+</head>
+<body>
+  <h1>cerocero · Imágenes de vista previa (1200×630)</h1>
+  <p>Una imagen de marca genérica y una por sección para <code>og:image</code> y <code>twitter:image</code>. Descarga cada una y guárdala en <code>public/og/&lt;slug&gt;.png</code>. Ábrela desde el servidor de desarrollo (<code>/design/og/</code>) para que cargue <code>/icon.svg</code>.</p>
+  <div class="grid" id="grid"></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

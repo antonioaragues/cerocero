@@ -9,6 +9,21 @@
     content="Portada finita de actualidad en español: hechos confirmados, declaraciones atribuidas y cuestiones abiertas, con cada afirmación enlazada a su fuente."
   />
   <title>cerocero · Actualidad verificada</title>
+  <!-- Preview on social networks for the front page (each story has its own: /historia/<id>, src/http/share.ts) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="cerocero" />
+  <meta property="og:locale" content="es_ES" />
+  <meta property="og:title" content="cerocero · Actualidad verificada" />
+  <meta
+    property="og:description"
+    content="Portada finita de actualidad en español: hechos confirmados, declaraciones atribuidas y cuestiones abiertas, con cada afirmación enlazada a su fuente."
+  />
+  <meta property="og:url" content="https://cerocero.org/" />
+  <meta property="og:image" content="https://cerocero.org/og/portada.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="cerocero · Actualidad verificada" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -51,6 +66,8 @@
     <main id="app-root" class="shell" tabindex="-1"></main>
     <aside class="side" id="side-notes" aria-label="Notas de la edición"></aside>
   </div>
+
+  <p class="sr-only" id="share-status" role="status" aria-live="polite"></p>
 
   <script src="/app.js" type="module"></script>
 </body>

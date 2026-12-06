@@ -249,6 +249,7 @@ async function buildStoryView(
     credit: ev.image_credit || undefined,
     creditUrl: ev.image_credit_url || undefined,
     publishedAt: formatStampMadrid(ev.published_at, nowIso),
+    publishedAtIso: ev.published_at,
     updatedAt: formatStampMadrid(ev.last_substantial_update_at, nowIso),
     updatedAtIso: ev.last_substantial_update_at,
     sourcesCount: Math.max(1, ev.sources_count),

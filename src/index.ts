@@ -1,12 +1,12 @@
 /**
  * Cloudflare Worker entry point. A thin layer: it builds the AppContext and the JobScheduler from
- * the bindings, delegates /api/* to the portable handler (src/http/api.ts), serves the PWA from
+ * the bindings, delegates /api/* and /historia/* to the portable handler (src/http/app.ts), serves the PWA from
  * Static Assets and runs the scheduler tick from the Cron Trigger. Everything else is the core.
  */
 import type { Env } from "./adapters/cloudflare/env.ts";
 import { createCloudflareContext } from "./adapters/cloudflare/context.ts";
 import { workflowScheduler } from "./adapters/cloudflare/jobs.ts";
-import { handleApiRequest } from "./http/api.ts";
+import { handleAppRequest } from "./http/app.ts";
 import { runSchedulerTick } from "./jobs/tick.ts";
 
 export { EditionWorkflow } from "./adapters/cloudflare/edition-workflow.ts";
@@ -14,7 +14,7 @@ export { LiveEventWorkflow } from "./adapters/cloudflare/live-event-workflow.ts"
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const response = await handleApiRequest(request, {
+    const response = await handleAppRequest(request, {
       ctx: createCloudflareContext(env),
       jobs: workflowScheduler(env),
     });
