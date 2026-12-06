@@ -13,8 +13,6 @@
   <a href="https://cerocero.org"><b>cerocero.org</b></a>
   ·
   <a href="ESPECIFICACIONES.md">Specification</a>
-  ·
-  <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 <p align="center">
@@ -29,7 +27,7 @@
 
 **cerocero** is a finite, Spanish-language news front page. It doesn't promise neutrality: it helps readers tell apart what is documented, who says what, and what is still unknown. Every claim links to the literal passage of the source that backs it.
 
-The specification and roadmap ([ESPECIFICACIONES.md](ESPECIFICACIONES.md), [ROADMAP.md](ROADMAP.md)) are written in Spanish, as is everything the reader sees.
+The specification ([ESPECIFICACIONES.md](ESPECIFICACIONES.md)) is written in Spanish, as is everything the reader sees.
 
 ## Principles
 
