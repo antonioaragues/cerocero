@@ -57,10 +57,21 @@ El titular y la entradilla solo afirman lo confirmado. Los detalles (niveles de 
 Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter u otros proveedores. El mismo núcleo corre también en Node o Docker.
 
 ```mermaid
-flowchart LR
-  F[Feeds] --> I[Ingesta] --> A[Agrupación] --> E[Extracción] --> V[Verificación literal]
-  V --> C[Conciliación] --> R[Reglas] --> D[Redacción] --> P[Publicación]
-  P --> W((Portada))
+flowchart TB
+  subgraph entrada [Entrada]
+    direction LR
+    F[Feeds] --> I[Ingesta] --> A[Agrupación]
+  end
+  subgraph comprobacion [Comprobación]
+    direction LR
+    E[Extracción] --> V[Verificación literal] --> C[Conciliación] --> R[Reglas]
+  end
+  subgraph salida [Salida]
+    direction LR
+    D[Redacción] --> P[Publicación] --> W((Portada))
+  end
+  A --> E
+  R --> D
 ```
 
 
