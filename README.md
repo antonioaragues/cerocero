@@ -2,107 +2,148 @@
   <a href="https://cerocero.org"><img src="docs/logo.svg" alt="cerocero" width="420"></a>
 </p>
 
-<h3 align="center">Actualidad verificada</h3>
+<h3 align="center">Verified news, claim by claim</h3>
 
 <p align="center">
-  Hechos confirmados, declaraciones atribuidas y cuestiones abiertas,<br>
-  con cada afirmación enlazada a su fuente.
+  Confirmed facts, attributed statements and open questions,<br>
+  with every claim linked to its source.
 </p>
 
 <p align="center">
   <a href="https://cerocero.org"><b>cerocero.org</b></a>
   ·
-  <a href="ESPECIFICACIONES.md">Especificación</a>
+  <a href="ESPECIFICACIONES.md">Specification</a>
   ·
-  <a href="ROADMAP.md">Hoja de ruta</a>
+  <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 <p align="center">
-  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare&logoColor=white">
-  <img alt="Node 24" src="https://img.shields.io/badge/Node-24-5fa04e?logo=nodedotjs&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
-  <img alt="PWA" src="https://img.shields.io/badge/PWA-instalable-10172a">
+  <img alt="Runs on Cloudflare" src="https://img.shields.io/badge/runs_on-Cloudflare-f38020?logo=cloudflare&logoColor=white">
+  <img alt="Runs on Node 24" src="https://img.shields.io/badge/runs_on-Node_24-5fa04e?logo=nodedotjs&logoColor=white">
+  <img alt="Runs on Docker" src="https://img.shields.io/badge/runs_on-Docker-2496ed?logo=docker&logoColor=white">
+  <img alt="PWA" src="https://img.shields.io/badge/PWA-installable-10172a">
 </p>
 
 ---
 
-**cerocero** es una portada finita de noticias en español. No promete neutralidad: ayuda a distinguir qué está documentado, qué dice cada cual y qué sigue sin saberse. Cada afirmación enlaza al fragmento literal de la fuente que la sustenta.
+**cerocero** is a finite, Spanish-language news front page. It doesn't promise neutrality: it helps readers tell apart what is documented, who says what, and what is still unknown. Every claim links to the literal passage of the source that backs it.
 
-## Principios
+The specification and roadmap ([ESPECIFICACIONES.md](ESPECIFICACIONES.md), [ROADMAP.md](ROADMAP.md)) are written in Spanish, as is everything the reader sees.
 
-- **El LLM no decide qué es verdad.** Extrae afirmaciones, las clasifica y redacta. El estado de cada afirmación lo fijan reglas explícitas a partir de las pruebas.
-- **Toda afirmación tiene una cita verificable.** Si el fragmento literal no aparece en el documento original, la afirmación se descarta.
-- **Cada afirmación se evalúa por separado.** Un mismo acontecimiento puede tener a la vez hechos confirmados y cuestiones abiertas.
-- **No se etiqueta a los medios.** Las diferencias de enfoque se muestran en cada afirmación en disputa, con las versiones atribuidas y enlazadas.
+## Principles
 
-| Estado | Cuándo | Cómo se cuenta |
+- **The LLM doesn't decide what is true.** It extracts claims, classifies them and writes. The status of each claim is set by explicit rules from the evidence.
+- **Every claim has a verifiable quote.** If the literal passage can't be found in the original document, the claim is dropped.
+- **Each claim is assessed on its own.** One story can hold confirmed facts and open questions at the same time.
+- **Outlets are not labelled.** Differences in framing show up in each disputed claim, with every version attributed and linked.
+
+| Status | When | How it's written |
 |---|---|---|
-| 🟢 **Confirmado** | Una prueba primaria competente, o dos fuentes independientes de primera mano | Se afirma |
-| 🔵 **Según** | Una sola fuente, o solo reproducciones | «Según X…» |
-| 🟠 **En disputa** | Versiones incompatibles entre fuentes | Cada versión, atribuida y enlazada |
-| ⚪ **Abierto** | Pregunta relevante sin pruebas que la respondan | «Se desconoce…» |
+| 🟢 **Confirmed** · *Confirmado* | One competent primary source, or two independent first-hand reports | Stated as fact |
+| 🔵 **Attributed** · *Según* | A single source, or only reproductions | “According to X…” |
+| 🟠 **Disputed** · *En disputa* | Incompatible versions across sources | Each version, attributed and linked |
+| ⚪ **Open** · *Abierto* | A relevant question with no evidence that answers it | “It is not known…” |
 
-El titular y la entradilla solo afirman lo confirmado. Los detalles (niveles de prueba, desmentidos, correcciones, importancia) están en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
+Headlines and standfirsts only state what is confirmed. Evidence levels, denials, corrections and the importance score are covered in the specification.
 
-## Contenido
+## Contents
 
-- [Cómo funciona](#cómo-funciona)
-- [Desarrollo local](#desarrollo-local)
-- [Despliegue](#despliegue)
-- [Despliegue fuera de Cloudflare (Node o Docker)](#despliegue-fuera-de-cloudflare-node-o-docker)
-- [Estructura](#estructura)
+- [How it works](#how-it-works)
+- [Architecture](#architecture)
+- [Local development](#local-development)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
 
-## Cómo funciona
-
-Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter u otros proveedores. El mismo núcleo corre también en Node o Docker.
+## How it works
 
 ```mermaid
 flowchart TB
-  subgraph entrada [Entrada]
+  subgraph input [Input]
     direction LR
-    F[Feeds] --> I[Ingesta] --> A[Agrupación]
+    F[Feeds] --> I[Ingest] --> A[Clustering]
   end
-  subgraph comprobacion [Comprobación]
+  subgraph checking [Checking]
     direction LR
-    E[Extracción] --> V[Verificación literal] --> C[Conciliación] --> R[Reglas]
+    E[Extraction] --> V[Literal check] --> C[Reconciliation] --> R[Rules]
   end
-  subgraph salida [Salida]
+  subgraph output [Output]
     direction LR
-    D[Redacción] --> P[Publicación] --> W((Portada))
+    D[Drafting] --> P[Publishing] --> W((Front page))
   end
   A --> E
   R --> D
 ```
 
-
-| Paso | Qué hace | ¿LLM? |
+| Step | What it does | LLM? |
 |---|---|---|
-| Ingesta | Descarga condicional (ETag) de los feeds del catálogo y descarta lo que tenga más de 36 h | No |
-| Agrupación | Agrupa los documentos nuevos en acontecimientos concretos frente a los activos (en producción, además, por similitud semántica en Vectorize) | Sí, rápido |
-| Extracción | Afirmaciones atómicas con su fragmento literal en el idioma original | Sí, rápido |
-| Verificación literal | Descarta toda afirmación cuyo fragmento no aparezca en el documento | No |
-| Conciliación | Une afirmaciones equivalentes de medios distintos para que se corroboren | Sí, rápido (solo dice qué es igual) |
-| Reglas | Estado de cada afirmación (§3.2), novedades sustanciales e importancia (§3.5) | No |
-| Redacción | Titular, entradilla y cuerpo solo de lo que cambió | Sí, calidad |
-| Publicación | Instantánea JSON en KV (lectura) y R2 (histórico) | No |
+| Ingest | Conditional fetch (ETag) of the catalogue feeds; drops anything older than 36 h | No |
+| Clustering | Groups new documents into concrete events against the active ones, also by semantic similarity when embeddings are available | Yes, fast |
+| Extraction | Atomic claims, each with its literal passage in the original language | Yes, fast |
+| Literal check | Drops every claim whose passage doesn't appear in the document | No |
+| Reconciliation | Merges equivalent claims from different outlets so they corroborate each other | Yes, fast (only says what matches) |
+| Rules | Status of each claim (§3.2), substantial updates and importance (§3.5) | No |
+| Drafting | Headline, standfirst and body, only for what changed | Yes, quality |
+| Publishing | JSON snapshot to the key-value store (reads) and blob storage (history) | No |
 
-Calendario del cron, que se ejecuta cada 3 minutos (`src/schedule.ts`):
+Readers never trigger an LLM call: the front page is a precomputed snapshot.
 
-- **Siempre:** radar sin LLM sobre las fuentes rápidas (agencias, AEMET, La Moncloa, RTVE, SER, BBC).
-- **A las horas de `EDITION_HOURS`:** edición completa con todas las fuentes. Por defecto a las 7, 15 y 23 h en `EDITION_TIMEZONE` (`Europe/Madrid`); de madrugada no hay ediciones.
-- **Resto de pasadas, solo con `LIVE_UPDATES=1`:** si hay un acontecimiento «en vivo», actualización focalizada. El modo en vivo se apaga solo tras unos 75 minutos sin novedades. Está desactivado por defecto porque cada actualización gasta llamadas al modelo.
+### Schedule
 
-Por ejemplo, `EDITION_HOURS=7,11,15,19,23` hace una edición cada 4 horas.
+A scheduler tick runs every 3 minutes ([src/schedule.ts](src/schedule.ts)):
 
-La portada abierta comprueba cada 2 minutos si hay edición nueva (`ETag` / 304). Si el lector está arriba la aplica sola; si está leyendo, muestra un aviso discreto.
+- **Always:** an LLM-free radar over fast sources (news agencies, AEMET, La Moncloa, RTVE, SER, BBC).
+- **At `EDITION_HOURS`:** a full edition with every source. By default at 7:00, 15:00 and 23:00 in `EDITION_TIMEZONE` (`Europe/Madrid`); no editions overnight. For example, `EDITION_HOURS=7,11,15,19,23` gives one edition every 4 hours.
+- **Other ticks, only with `LIVE_UPDATES=1`:** a focused update if there is a “live” event. Live mode switches itself off after about 75 minutes without news. It's off by default because every update spends model calls.
 
-## Desarrollo local
+An open front page checks for a new edition every 2 minutes (`ETag` / 304). If the reader is at the top it applies it; if they're reading, it shows a discreet notice.
 
-Requisitos: Node.js LTS.
+## Architecture
+
+The core (pipeline, verification rules, edition building, HTTP API and background jobs) doesn't depend on any platform. It talks to the outside world through the interfaces in [src/ports/](src/ports/), and each runtime provides them through adapters:
+
+| Port | Cloudflare | Node / Docker |
+|---|---|---|
+| Database | D1 | SQLite (`node:sqlite`) or libSQL/Turso |
+| Key-value | KV | Table in the same database |
+| Original texts | R2 (optional; otherwise 7 days in D1) | Filesystem, or the database with `BLOB_STORE=none` |
+| Embeddings | Workers AI (`bge-m3`) | Any `/embeddings` provider via `EMBEDDINGS` (optional) |
+| Vector index | Vectorize | Table in the same database |
+| Durable jobs | Workflows | In-process steps with retries, persisted in the database |
+| Scheduler | Cron Triggers | In-process timer (`ENABLE_SCHEDULER=1`) |
+| HTTP | Worker + Static Assets | `node:http` server |
+
+LLM calls go through a per-task model router with fallback chains, independent of the runtime: OpenRouter, OpenAI, Amazon Bedrock or any OpenAI-compatible endpoint. Without embeddings, clustering relies on recent events only. The same migrations ([migrations/](migrations/)) apply to D1, SQLite and libSQL.
+
+## Local development
+
+Requirements: Node.js 24.
 
 ```bash
 npm install
 ```
+
+**Just the demo** (all sections, the rest of the day and the story pages, with no keys and no scheduler, on an empty database in `data/demo/`):
+
+```bash
+npm run demo
+```
+
+The site is at `http://localhost:8788`.
+
+**Node** (single process, data in `./data`):
+
+```bash
+cp .env.example .env
+```
+
+```bash
+npm run node:dev
+```
+
+The site is at `http://localhost:8787`. `node:dev` sets `ENVIRONMENT=development` (demo edition, admin without a token) and reloads on code changes.
+
+**Cloudflare** (local emulation of D1, KV, R2 and Workflows):
 
 ```bash
 cp .dev.vars.example .dev.vars
@@ -116,110 +157,72 @@ npm run db:migrate:local
 npm run dev
 ```
 
-Rellena `OPENROUTER_API_KEY` en `.dev.vars`. Sin clave, la API sirve una edición de demostración marcada como tal, y solo en desarrollo.
+The site is at `http://localhost:5173`.
 
-Para ver la edición de demostración aunque tengas ediciones reales en local (todas las secciones, el resto del día y las fichas):
+Fill in `OPENROUTER_API_KEY` (or another provider's key, see below). Without a key, the API serves a demo edition marked as such, and only in development.
 
-```bash
-npm run demo
-```
-
-Abre `http://localhost:8788` con una base de datos vacía en `data/demo/`, sin claves y sin planificador.
-
-Los modelos se eligen por tarea con `LLM_EXTRACTION` y `LLM_DRAFTING`: una cadena de respaldo `proveedor:modelo` separada por comas, por ejemplo `openrouter:deepseek/deepseek-v4.1-flash-1017, openai:gpt-5-mini`. Si falla un proveedor se prueba el siguiente. Las variables antiguas `OPENROUTER_*_MODEL` y `OPENROUTER_*_FALLBACK` se siguen leyendo si no están las nuevas.
-
-Proveedores:
-
-- `openrouter`: `OPENROUTER_API_KEY`.
-- `openai`: `OPENAI_API_KEY` (y `OPENAI_BASE_URL` si va por un proxy).
-- `bedrock` (Amazon Bedrock, API Converse): `BEDROCK_REGION` (o `AWS_REGION`) y una clave de API de Bedrock en `AWS_BEARER_TOKEN_BEDROCK` o credenciales de AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y, si son temporales, `AWS_SESSION_TOKEN`). El modelo es el id o el perfil de inferencia, por ejemplo `bedrock:eu.anthropic.claude-haiku-4-5-v1:0`. La salida JSON se pide con una herramienta forzada; para modelos sin herramientas, `BEDROCK_JSON_MODE=prompt`. Opcionales: `BEDROCK_MAX_TOKENS` (4096) y `BEDROCK_ENDPOINT`. Bedrock no informa del coste: añade sus precios a `LLM_PRICES`.
-- Cualquier otro endpoint compatible con la API de OpenAI (Groq, Together, Azure, vLLM, Ollama…): pon el nombre que quieras en la cadena y define `LLM_PROVIDER_<NOMBRE>_BASE_URL` y, si hace falta, `_API_KEY`. Opcionales: `_API_KEY_HEADER` (Azure usa `api-key`) y `_JSON_MODE` (`json_schema` por defecto, `json_object` o `none` para servidores que no aplican esquemas). Ejemplo: `groq:llama-3.3-70b-versatile` con `LLM_PROVIDER_GROQ_BASE_URL=https://api.groq.com/openai/v1`.
-
-**Uso y coste.** Cada llamada, también las fallidas, se guarda en la tabla `llm_calls` (tarea, proveedor, modelo, tokens, coste, latencia) durante 90 días. OpenRouter informa del coste real de cada llamada; para el resto, define precios en `LLM_PRICES` (USD por millón de tokens), por ejemplo `{"openai:gpt-5-mini": {"input": 0.25, "output": 2}}`. Resumen por tarea, proveedor y modelo:
-
-```bash
-curl -H "Authorization: Bearer $ADMIN_TOKEN" "https://cerocero.org/api/admin/llm-usage?hours=24"
-```
-
-En Cloudflare, las variables nuevas de proveedor se añaden a `env` en `cloudflare.config.ts` (texto) y las claves como secretos en `.prod.vars`.
-
-Para forzar una edición sin esperar al cron:
-
-```bash
-curl -X POST -H "Authorization: Bearer dev-local-token" http://localhost:5173/api/admin/run-edition
-```
-
-Endpoints útiles:
-
-- `GET /api/health`: estado del entorno, antigüedad de la última edición y feeds con errores.
-- `GET /api/edition`: instantánea de la portada, con `ETag`.
-- `POST /api/admin/run-refresh`: refresco focalizado sobre el radar.
-- `POST /api/admin/run-cron?time=<ISO>`: ejecuta exactamente lo que haría el cron a esa hora. Sirve para probarlo en local, donde Vite no dispara el cron.
-- `GET /api/admin/jobs/<id>`: estado y salida de una ejecución (también responde en la ruta antigua `/api/admin/workflows/<id>`).
-- `POST /api/admin/republish`: reconstruye y publica la edición desde D1 sin llamar al modelo (por ejemplo, tras una corrección manual).
-- `POST /api/admin/reset`: reinicia el estado editorial local (solo en desarrollo).
-
-Comprobaciones:
+Checks (types and tests):
 
 ```bash
 npm run check
 ```
 
-## Despliegue
+### LLM providers
 
-1. Inicia sesión en la CLI de Cloudflare (una sola vez):
+Models are chosen per task with `LLM_EXTRACTION` and `LLM_DRAFTING`: a comma-separated fallback chain of `provider:model`, for example `openrouter:deepseek/deepseek-v4.1-flash-1017, openai:gpt-5-mini`. If a provider fails, the next one is tried. The legacy `OPENROUTER_*_MODEL` and `OPENROUTER_*_FALLBACK` variables are still read when the new ones are missing.
 
-   ```bash
-   npx cf auth login
-   ```
+- `openrouter`: `OPENROUTER_API_KEY`.
+- `openai`: `OPENAI_API_KEY` (and `OPENAI_BASE_URL` behind a proxy).
+- `bedrock` (Amazon Bedrock, Converse API): `BEDROCK_REGION` (or `AWS_REGION`) and either a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK` or AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and, if temporary, `AWS_SESSION_TOKEN`). The model is the model id or inference profile, for example `bedrock:eu.anthropic.claude-haiku-4-5-v1:0`. JSON output is requested through a forced tool; for models without tools, set `BEDROCK_JSON_MODE=prompt`. Optional: `BEDROCK_MAX_TOKENS` (4096) and `BEDROCK_ENDPOINT`. Bedrock doesn't report cost: add its prices to `LLM_PRICES`.
+- Any other OpenAI-compatible endpoint (Groq, Together, Azure, vLLM, Ollama…): use any name in the chain and define `LLM_PROVIDER_<NAME>_BASE_URL` and, if needed, `_API_KEY`. Optional: `_API_KEY_HEADER` (Azure uses `api-key`) and `_JSON_MODE` (`json_schema` by default, `json_object`, or `none` for servers that don't enforce schemas). Example: `groq:llama-3.3-70b-versatile` with `LLM_PROVIDER_GROQ_BASE_URL=https://api.groq.com/openai/v1`.
 
-2. Crea el fichero de secretos de producción y rellénalo. Pon un techo de gasto mensual a la clave de OpenRouter.
-
-   ```bash
-   cp .prod.vars.example .prod.vars
-   ```
-
-3. Comprueba que todo compila y que los bindings se resuelven, sin subir nada:
-
-   ```bash
-   npm run deploy:check
-   ```
-
-4. Despliega:
-
-   ```bash
-   npm run deploy
-   ```
-
-**Dominio.** El Worker se publica en `cerocero.org` y `www.cerocero.org` (campo `domains` de `cloudflare.config.ts`). La zona está en la misma cuenta de Cloudflare, así que el despliegue crea los registros DNS y los certificados; no hay que tocar nada a mano.
-
-`scripts/deploy.mjs` crea la base D1 si no existe, aplica las migraciones pendientes y crea el índice Vectorize (`bge-m3`, 1024 dimensiones, coseno). Después despliega el Worker con los secretos. El espacio KV se crea en el primer despliegue y se reutiliza en los siguientes. El script se puede repetir sin riesgo.
-
-**El cron está en pausa por defecto.** La edición automática necesita el plan Workers Paid, porque en Workers Free cada paso de un Workflow solo admite 50 subpeticiones y 10 ms de CPU. Cuando la cuenta esté en Paid, actívalo con:
+**Usage and cost.** Every call, failed ones included, is stored in the `llm_calls` table (task, provider, model, tokens, cost, latency) for 90 days. OpenRouter reports the real cost of each call; for the rest, set prices in `LLM_PRICES` (USD per million tokens), for example `{"openai:gpt-5-mini": {"input": 0.25, "output": 2}}`. Summary by task, provider and model:
 
 ```bash
-CLOUDFLARE_ENABLE_CRON=1 npm run deploy
+curl -H "Authorization: Bearer $ADMIN_TOKEN" "https://cerocero.org/api/admin/llm-usage?hours=24"
 ```
 
-**R2 es opcional.** Sin R2, el texto original de cada documento, que sirve de referencia para la verificación literal, se guarda en D1 durante 7 días; las citas verificadas se conservan siempre. Si activas R2 en el panel de Cloudflare, el texto original y el histórico de ediciones pasan a R2:
+On Cloudflare, new provider variables go in `env` in `cloudflare.config.ts` (plain text) and keys go as secrets in `.prod.vars`.
+
+**Comparing providers** on real, already-ingested documents (the same extraction as in production: valid responses, claims with a verified literal quote, latency and cost):
 
 ```bash
-CLOUDFLARE_USE_R2=1 npm run deploy
+npm run llm:benchmark -- --model openrouter:deepseek/deepseek-v4.1-flash-1017 --model openai:gpt-5-mini --docs 20
 ```
 
-La primera edición se publica a la siguiente hora de `EDITION_HOURS`. Hasta entonces, `/api/edition` responde 503 y la portada muestra «Todavía no hay ninguna edición publicada»; en producción nunca se sirve la demo. Para no esperar:
+Without `--yes` it only shows which documents and models it would use; with `--yes` it makes the calls and saves the report in `data/benchmarks/`.
+
+### API
+
+To trigger an edition without waiting for the scheduler (local Cloudflare example; on Node use port 8787):
 
 ```bash
-curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://cerocero.org/api/admin/run-edition
+curl -X POST -H "Authorization: Bearer dev-local-token" http://localhost:5173/api/admin/run-edition
 ```
 
-Coste orientativo: plan Workers Paid (unos 5 USD al mes) más el consumo de OpenRouter. Cada edición hace una llamada de agrupación, extracciones y conciliaciones con el modelo rápido (como máximo 26 grupos de 4 documentos, unas 100 extracciones) y hasta 24 redacciones con el modelo de calidad. Con varias horas entre ediciones, lo normal es llegar a esos topes.
+- `GET /api/health`: environment, age of the latest edition and failing feeds.
+- `GET /api/edition`: front page snapshot, with `ETag`.
+- `POST /api/admin/run-refresh`: focused refresh over the radar.
+- `POST /api/admin/run-cron?time=<ISO>`: runs exactly what the scheduler would do at that time. Useful locally, where Vite doesn't fire the cron.
+- `GET /api/admin/jobs/<id>`: status and output of a run (also at the legacy `/api/admin/workflows/<id>`).
+- `POST /api/admin/republish`: rebuilds and publishes the edition from the database without calling the model (for example, after a manual correction).
+- `POST /api/admin/reset`: resets local editorial state (development only).
 
-## Despliegue fuera de Cloudflare (Node o Docker)
+## Deployment
 
-El mismo núcleo corre en un único proceso de Node 24: API, PWA y, si se activa, el planificador cada 3 minutos. Los datos van a `DATA_DIR`: un fichero SQLite (base de datos, clave-valor y estado de los trabajos) y un directorio con los textos originales. Se aplican las mismas migraciones que en D1. Node ejecuta el TypeScript directamente, sin paso de compilación.
+In both runtimes the scheduler is **off by default**, so a fresh deployment doesn't spend LLM credits until you switch it on. Until the first edition, `/api/edition` returns 503 and the front page says no edition has been published yet; the demo is never served in production. To publish one right away:
 
-Con Docker, en cualquier servidor:
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<your-domain>/api/admin/run-edition
+```
+
+**Rough cost per edition:** one clustering call, extractions and reconciliations with the fast model (at most 26 groups of 4 documents, about 100 extractions) and up to 24 drafts with the quality model. With several hours between editions, it usually hits those caps.
+
+### Node or Docker
+
+One Node 24 process serves the API and the PWA and, if enabled, runs the scheduler. Node runs the TypeScript directly, with no build step. Data goes to `DATA_DIR`: a SQLite file (database, key-value and job state) and a directory with the original texts.
+
+With Docker, on any server:
 
 ```bash
 cp .env.example .env
@@ -229,49 +232,69 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Sin Docker, con Node 24:
+Without Docker:
 
 ```bash
 npm ci && npm run node:start
 ```
 
-La web queda en `http://localhost:8787`. Para desarrollo (`ENVIRONMENT=development`, demo y admin sin token, recarga al cambiar el código): `npm run node:dev`.
+- **Scheduler:** set `ENABLE_SCHEDULER=1` in `.env`. Each job step's result is stored in the database: if the process restarts mid-edition, it resumes on startup and skips the steps already done (unless the edition is more than 2 hours old; then it's marked as interrupted).
+- **No persistent disk** (Cloud Run, containers without a volume): use libSQL/Turso with `DATABASE_URL=libsql://…` and `DATABASE_AUTH_TOKEN`, plus `BLOB_STORE=none` so original texts go to the database.
+- **Semantic clustering:** with `EMBEDDINGS=openai:text-embedding-3-small` (or any `provider:model` with an `/embeddings` endpoint, for example `ollama:bge-m3`), events are compared by similarity, with the vector index stored in the same database.
+- **Backups:** the data volume (`cerocero.sqlite` and `blobs/`) is all you need. For continuous backups to S3/R2, Litestream works with this SQLite file.
 
-**El planificador está apagado por defecto**, como el cron en Cloudflare: actívalo con `ENABLE_SCHEDULER=1` en `.env`. Los trabajos se ejecutan en el propio proceso, con reintentos por paso, y el resultado de cada paso se guarda en la base de datos: si el proceso se reinicia a mitad de una edición, al arrancar la retoma saltando los pasos ya hechos (salvo que tenga más de 2 horas; entonces la da por interrumpida).
+### Cloudflare
 
-**Sin disco persistente** (Cloud Run, contenedores sin volumen): usa libSQL/Turso con `DATABASE_URL=libsql://…` y `DATABASE_AUTH_TOKEN`, y `BLOB_STORE=none` para que los textos originales vayan a la base de datos. Las migraciones son las mismas.
+1. Log in to the Cloudflare CLI (once):
 
-**Agrupación semántica en Node:** con `EMBEDDINGS=openai:text-embedding-3-small` (u otro `proveedor:modelo` compatible con `/embeddings`, por ejemplo `ollama:bge-m3`) los acontecimientos se comparan por similitud, con un índice vectorial guardado en la misma base de datos. Sin `EMBEDDINGS`, la agrupación usa solo los acontecimientos recientes.
+   ```bash
+   npx cf auth login
+   ```
 
-Copia de seguridad: basta con el volumen de datos (`cerocero.sqlite` y `blobs/`). Para copias continuas a un almacén S3/R2, Litestream funciona con este SQLite.
+2. Create the production secrets file and fill it in. Put a monthly spending cap on the LLM provider key.
 
-**Comparar proveedores de LLM** con documentos reales ya ingeridos (la misma extracción que en producción: respuestas válidas, afirmaciones con cita literal comprobada, latencia y coste):
+   ```bash
+   cp .prod.vars.example .prod.vars
+   ```
 
-```bash
-npm run llm:benchmark -- --model openrouter:deepseek/deepseek-v4.1-flash-1017 --model openai:gpt-5-mini --docs 20
+3. Check that everything compiles and the bindings resolve, without uploading anything:
+
+   ```bash
+   npm run deploy:check
+   ```
+
+4. Deploy:
+
+   ```bash
+   npm run deploy
+   ```
+
+[scripts/deploy.mjs](scripts/deploy.mjs) creates the D1 database if missing, applies pending migrations and creates the Vectorize index (`bge-m3`, 1024 dimensions, cosine). Then it deploys the Worker with its secrets. The KV namespace is created on the first deployment and reused afterwards. The script is safe to rerun.
+
+- **Domain:** the Worker is published on the domains in the `domains` field of `cloudflare.config.ts` (`cerocero.org` and `www.cerocero.org`). With the zone in the same Cloudflare account, the deployment creates the DNS records and certificates.
+- **Scheduler:** needs the Workers Paid plan (about 5 USD a month), because on Workers Free each Workflow step only allows 50 subrequests and 10 ms of CPU. Once on Paid, enable it with `CLOUDFLARE_ENABLE_CRON=1 npm run deploy`.
+- **R2 is optional.** Without R2, each document's original text, used as the reference for the literal check, is kept in D1 for 7 days; verified quotes are always kept. If you enable R2 in the Cloudflare dashboard, original texts and the edition history move there with `CLOUDFLARE_USE_R2=1 npm run deploy`.
+
+## Project structure
+
 ```
-
-Sin `--yes` solo enseña qué documentos y modelos usaría; con `--yes` hace las llamadas y guarda el informe en `data/benchmarks/`.
-
-## Estructura
-
-```
-src/index.ts            Worker de Cloudflare: capa fina sobre la API, los trabajos y el cron
-src/http/api.ts         API de lectura y admin, portable (Request/Response estándar)
-src/jobs/               Trabajos: edición, refresco y pasada del cron, como pasos con reintentos
-src/schedule.ts         Qué hace cada pasada del cron
-src/ports/              Interfaces del núcleo: base de datos, clave-valor, ficheros, vectores, LLM, trabajos
-src/adapters/cloudflare Contexto a partir de D1, KV, R2, Vectorize y Workers AI; Workflows y su planificador
-src/adapters/inline/    Ejecutor de pasos en proceso, con reintentos (para otros runtimes)
-src/adapters/node/      Node 24: SQLite (node:sqlite), ficheros, cron, servidor HTTP, banco de pruebas
-src/adapters/sql/       Sobre cualquier base SQL: clave-valor, trabajos duraderos, índice vectorial
-src/adapters/libsql/    libSQL/Turso por HTTP (sin disco)
-src/adapters/llm/       Router de modelos por tarea y proveedores (OpenRouter)
-src/pipeline/           Etapas: ingest, cluster, extract, reconcile, draft, publish
-src/edition/            Ranking de portada y construcción de la instantánea
-src/verification/       Reglas deterministas: estados, importancia, cita literal
-src/sources/            Catálogo de fuentes y parser RSS/Atom
-src/llm/                Prompts y búsqueda semántica
-public/                 PWA: app.js, estilos, service worker, iconos
-migrations/             Esquema D1
+src/pipeline/            Stages: ingest, cluster, extract, reconcile, draft, publish
+src/verification/        Deterministic rules: statuses, importance, literal quote
+src/edition/             Front page ranking and snapshot building
+src/sources/             Source catalogue and RSS/Atom parser
+src/llm/                 Prompts and semantic search
+src/jobs/                Jobs: edition, refresh and scheduler tick, as retryable steps
+src/schedule.ts          What each scheduler tick does
+src/http/api.ts          Read and admin API, portable (standard Request/Response)
+src/ports/               Core interfaces: database, key-value, blobs, vectors, LLM, jobs
+src/adapters/cloudflare/ D1, KV, R2, Vectorize and Workers AI; Workflows and Cron Triggers
+src/adapters/node/       Node 24: SQLite (node:sqlite), files, scheduler, HTTP server, benchmark
+src/adapters/sql/        On any SQL database: key-value, durable jobs, vector index
+src/adapters/libsql/     libSQL/Turso over HTTP (no disk)
+src/adapters/inline/     In-process step runner with retries (for non-Cloudflare runtimes)
+src/adapters/llm/        Per-task model router and providers
+src/index.ts             Cloudflare Worker entry point: thin layer over the API, jobs and cron
+public/                  PWA: app.js, styles, service worker, icons, self-hosted fonts
+migrations/              Database schema (D1, SQLite and libSQL)
+docs/                    README assets
 ```
