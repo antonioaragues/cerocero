@@ -71,8 +71,7 @@ flowchart TB
     direction LR
     D[Drafting] --> P[Publishing] --> W((Front page))
   end
-  A --> E
-  R --> D
+  input --> checking --> output
 ```
 
 | Step | What it does | LLM? |
