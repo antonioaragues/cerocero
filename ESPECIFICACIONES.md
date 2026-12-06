@@ -134,7 +134,7 @@ El LLM asigna una categoría a cada señal con una rúbrica fija y la puntuació
   - La novedad se calcula de forma determinista como diferencia entre el estado de las afirmaciones en la última visita y el actual. El LLM solo redacta la frase.
   - Si la última visita fue hace más de 48 horas, se muestra un resumen precalculado (p. ej. últimos 3 días / última semana) en lugar de la lista de cambios, evitando llamadas al LLM por visita.
   - En la primera visita se oculta y el espacio del rail lateral lo ocupan historias destacadas.
-- **Identificación del lector.** Sin cuenta: la hora de la última visita global y las marcas de última lectura por ficha se guardan localmente en el dispositivo (`localStorage`).
+- **Identificación del lector.** Sin cuenta: la hora de la última visita global y las marcas de última lectura por ficha se guardan localmente en el dispositivo (`localStorage`). Se explican y se pueden borrar en la página «Privacidad» (§4.4).
 
 ### 4.2 Ficha de acontecimiento
 
@@ -170,6 +170,13 @@ La ficha se lee como una noticia de periódico. La verificación la acompaña, n
   - Se prioriza la foto de una fuente con información propia antes que la de un medio que reproduce un teletipo.
   - El pie de foto sale del texto que publica el medio (pie o texto alternativo). El LLM no lo inventa ni lo deduce de la imagen. Si no hay texto, solo se muestra el crédito.
   - Solo vale para uso personal. Antes de abrir el producto al público hay que sustituirlo por fotos con licencia (§6).
+
+### 4.4 Privacidad
+
+- **Sin cuentas, cookies, analítica ni publicidad** para leer. La memoria de lectura (§4.1) solo vive en el dispositivo y no se envía al servidor.
+- **Nada se carga de terceros** salvo las fotos de los medios mientras se usen (§4.3), siempre con `referrerpolicy="no-referrer"`. Las tipografías se sirven desde `public/fonts/`. Compartir no carga nada de las redes sociales.
+- **Página «Privacidad»** (`#privacidad`), enlazada desde el pie de la portada y desde «Cómo se elabora». Explica qué se guarda en el dispositivo, qué recibe el servidor y qué ven terceros, muestra lo que recuerda el dispositivo y ofrece «Borrar mi historial de lectura».
+- Cualquier función nueva que guarde datos o hable con terceros (cuentas de §11, avisos, «Mi ciudad») se explica en esa página antes de publicarse.
 
 ## 5. Modelo de datos (borrador)
 

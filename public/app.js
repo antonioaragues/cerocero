@@ -137,6 +137,30 @@ function markStorySeen(id) {
   }
 }
 
+/** What this device remembers right now, for the privacy page. null when storage is blocked. */
+function readingMemory() {
+  try {
+    return { seen: Object.keys(readSeenMap()).length, visitIso: localStorage.getItem(VISIT_KEY) };
+  } catch {
+    return null;
+  }
+}
+
+/** «Borrar mi historial de lectura»: forget everything, including what this visit already marked. */
+function clearReadingMemory() {
+  try {
+    localStorage.removeItem(VISIT_KEY);
+    localStorage.removeItem(STORY_SEEN_KEY);
+  } catch {
+    // Nothing stored if storage is blocked
+  }
+  state.seenAtStart = {};
+  state.glanced = new Set();
+  state.visitMode = "first";
+  state.previousVisitIso = null;
+  state.legendDismissed = false;
+}
+
 function computeVisitContext() {
   state.seenAtStart = readSeenMap();
   try {
@@ -568,7 +592,7 @@ function renderFront() {
     <footer class="end" id="front-end">
       <span class="end-zero tabular" aria-hidden="true">«0»</span>
       <p><span class="sr-only">Cero </span>pendientes</p>
-      <small>Estás al día. <span>Edición de las ${esc(d.editionTime)} · ${d.totalSources} fuentes · se actualiza sola ·</span> <a href="#como-se-elabora">Cómo se elabora</a></small>
+      <small>Estás al día. <span>Edición de las ${esc(d.editionTime)} · ${d.totalSources} fuentes · se actualiza sola ·</span> <a href="#como-se-elabora">Cómo se elabora</a> <span>·</span> <a href="#privacidad">Privacidad</a></small>
     </footer>
     ${renderDayBlock(dayItems, {
       title: "El resto del día",
@@ -1026,6 +1050,79 @@ function renderMethod() {
 
       <h2>Cada cuánto se actualiza</h2>
       <p>Cada pocos minutos se consultan las fuentes rápidas sin usar ningún modelo de lenguaje. Cada media hora se elabora una edición completa, y a mitad de cada media hora se incorporan las novedades de las fuentes rápidas. Ante un acontecimiento crítico, su ficha se actualiza cada pocos minutos.</p>
+
+      <h2>Privacidad</h2>
+      <p>Sin cuentas, sin cookies y sin analítica. Lo que se guarda en tu dispositivo, qué recibe el servidor y cómo borrarlo está en <a href="#privacidad">Privacidad</a>.</p>
+    </article>`;
+}
+
+/** Set right after «Borrar mi historial de lectura», so the page can confirm it. */
+let readingMemoryCleared = false;
+
+function privacyMemoryBox() {
+  const memory = readingMemory();
+  let status;
+  if (!memory) {
+    status = "Tu navegador no deja guardar datos a esta página (por ejemplo, en navegación privada): no recuerda nada de lo que lees.";
+  } else if (!memory.seen && !memory.visitIso) {
+    status = readingMemoryCleared
+      ? "Borrado. Este dispositivo ya no recuerda qué has leído ni cuándo fue tu última visita."
+      : "Ahora mismo este dispositivo no recuerda nada de lo que has leído.";
+  } else {
+    const when = memory.visitIso
+      ? new Date(memory.visitIso).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
+      : "";
+    status = `Ahora mismo recuerda ${plural(memory.seen, "historia abierta", "historias abiertas")} en los últimos 7 días${
+      when ? ` y que tu visita empezó el ${esc(when)}` : ""
+    }.`;
+  }
+  const hasSomething = memory && (memory.seen || memory.visitIso);
+  return `
+    <div class="privacy-box" role="status" aria-live="polite" tabindex="-1">
+      <p class="privacy-box-title">Tu historial de lectura en este dispositivo</p>
+      <p class="privacy-box-status">${status}</p>
+      ${hasSomething ? `<button type="button" class="privacy-clear" data-clear-reading>Borrar mi historial de lectura</button>` : ""}
+      ${
+        readingMemoryCleared
+          ? `<p class="privacy-box-note">Desde ahora vuelve a recordar lo que abras. Si prefieres que no guarde nada, usa la navegación privada.</p>`
+          : ""
+      }
+    </div>`;
+}
+
+/** Privacy page (ROADMAP §2): what stays on the device, what the server and third parties see. */
+function renderPrivacy() {
+  document.title = "Privacidad · cerocero";
+  appRoot.innerHTML = `
+    <article class="method privacy">
+      <div class="story-nav"><a class="back" href="${esc(state.lastListHash)}">← ${esc(LIST_LABELS[state.listContext.list] || state.listContext.list)}</a></div>
+      <h1>Privacidad</h1>
+      <p>cerocero se lee sin cuenta. No hay cookies, ni analítica, ni publicidad, y no se crean perfiles de lectores.</p>
+
+      <h2>Qué se guarda en tu dispositivo</h2>
+      <p>Para saber qué es nuevo para ti y qué ya has leído, tu navegador guarda dos datos en este dispositivo, en su almacenamiento local:</p>
+      <ul>
+        <li><strong>La hora de tu última visita.</strong> Sirve para marcar lo <em>Nuevo</em> y lo <em>Actualizado</em>, y para contarte qué ha cambiado desde entonces.</li>
+        <li><strong>Qué historias has abierto y cuándo.</strong> Sirve para recoger lo ya leído en «Ya leídas». Cada historia se olvida a los 7 días.</li>
+      </ul>
+      <p>Lo que pasas de largo en la portada solo cuenta para el contador de pendientes mientras dura la visita, y no se guarda. <strong>Nada de esto se envía al servidor</strong>: solo lo lee esta página, en tu navegador.</p>
+      <p>Para que puedas leer sin conexión, el navegador guarda también una copia de la aplicación y de la última edición. Esa copia es igual para todos y no contiene nada sobre ti.</p>
+
+      ${privacyMemoryBox()}
+
+      <h2>Qué recibe el servidor</h2>
+      <p>Como en cualquier web, al pedir la edición o una historia el servidor recibe la dirección IP y los datos técnicos de la petición: el navegador y la página que se pide. cerocero no los usa para identificarte ni para seguir lo que lees. El proveedor de alojamiento (hoy, Cloudflare) puede conservar registros técnicos por seguridad y para el funcionamiento del servicio.</p>
+
+      <h2>Qué ven otros</h2>
+      <ul>
+        <li><strong>Tipografías.</strong> Se sirven desde cerocero, no desde Google Fonts ni otro servicio externo.</li>
+        <li><strong>Fotos.</strong> Las fotos de las historias se cargan desde la web del medio que las publicó. Ese medio recibe tu dirección IP, como si visitaras su web, pero no sabe desde qué página de cerocero llegas.</li>
+        <li><strong>Enlaces a las fuentes.</strong> Solo visitas la web del medio u organismo si pulsas el enlace, y tampoco se le dice que vienes de cerocero.</li>
+        <li><strong>Compartir.</strong> No se carga nada de las redes sociales. Los botones copian el enlace o abren el menú de compartir de tu dispositivo.</li>
+      </ul>
+
+      <h2>Cómo borrarlo todo</h2>
+      <p>El botón de arriba borra tu historial de lectura. Para quitar también la copia sin conexión, borra los datos de este sitio desde la configuración de tu navegador. Si prefieres que no se guarde nada, usa la navegación privada: cerocero funciona igual, solo que no recuerda lo que has leído.</p>
     </article>`;
 }
 
@@ -1040,6 +1137,7 @@ function parseRoute(hash) {
   if (path.startsWith("seccion/")) return { view: "list", list: SECTION_BY_SLUG[path.slice(8)] || "Portada", storyId: null };
   if (path === "dia") return { view: "list", list: "Día", storyId: null };
   if (path === "como-se-elabora") return { view: "method", list: state.listContext.list, storyId: null };
+  if (path === "privacidad") return { view: "privacy", list: state.listContext.list, storyId: null };
   return { view: "list", list: "Portada", storyId: null };
 }
 
@@ -1054,6 +1152,8 @@ function render({ restoreScroll = false } = {}) {
     showStory(r.storyId);
   } else if (r.view === "method") {
     renderMethod();
+  } else if (r.view === "privacy") {
+    renderPrivacy();
   } else {
     document.title = r.list === "Portada" ? "cerocero · Actualidad verificada" : `${LIST_LABELS[r.list] || r.list} · cerocero`;
     if (r.list === "Portada") renderFront();
@@ -1073,6 +1173,7 @@ function onRouteChange() {
 
   state.currentHash = location.hash || "#";
   state.route = parseRoute(location.hash);
+  readingMemoryCleared = false;
   if (state.route.view === "list") {
     state.lastListHash = state.currentHash;
     if (state.route.list !== "Día") state.dayExpanded = false;
@@ -1104,6 +1205,14 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (!event.target.closest(".share-menu")) closeShareMenus();
+  if (event.target.closest("[data-clear-reading]")) {
+    clearReadingMemory();
+    readingMemoryCleared = true;
+    render();
+    // The button is gone: keep focus on the box that confirms it
+    document.querySelector(".privacy-box")?.focus({ preventScroll: true });
+    return;
+  }
   if (event.target.closest("[data-dismiss-legend]")) {
     state.legendDismissed = true;
     renderSideDefault();

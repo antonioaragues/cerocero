@@ -2,10 +2,19 @@
  * Offline support for the installable PWA (§2).
  * - The app shell and the latest edition are cached so the front page opens without network.
  * - Everything same-origin is network-first: readers always get the newest edition when online.
- * - Cross-origin requests (outlet photos, fonts) are left to the browser.
+ * - Cross-origin requests (outlet photos) are left to the browser. Fonts are same-origin.
  */
-const CACHE_NAME = "cerocero-v2";
-const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+const CACHE_NAME = "cerocero-v3";
+const SHELL = [
+  "/",
+  "/styles.css",
+  "/app.js",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/fonts/public-sans-latin.woff2",
+  "/fonts/source-serif-4-latin.woff2",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
