@@ -1,10 +1,68 @@
-# cerocero · Actualidad verificada
+<p align="center">
+  <a href="https://cerocero.org"><img src="docs/logo.svg" alt="cerocero" width="420"></a>
+</p>
 
-[cerocero.org](https://cerocero.org) es una portada finita de noticias en español que distingue hechos confirmados, declaraciones atribuidas y cuestiones abiertas. Cada afirmación enlaza al fragmento literal de su fuente. La especificación completa está en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
+<h3 align="center">Actualidad verificada</h3>
 
-Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter.
+<p align="center">
+  Hechos confirmados, declaraciones atribuidas y cuestiones abiertas,<br>
+  con cada afirmación enlazada a su fuente.
+</p>
+
+<p align="center">
+  <a href="https://cerocero.org"><b>cerocero.org</b></a>
+  ·
+  <a href="ESPECIFICACIONES.md">Especificación</a>
+  ·
+  <a href="ROADMAP.md">Hoja de ruta</a>
+</p>
+
+<p align="center">
+  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare&logoColor=white">
+  <img alt="Node 24" src="https://img.shields.io/badge/Node-24-5fa04e?logo=nodedotjs&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white">
+  <img alt="PWA" src="https://img.shields.io/badge/PWA-instalable-10172a">
+</p>
+
+---
+
+**cerocero** es una portada finita de noticias en español. No promete neutralidad: ayuda a distinguir qué está documentado, qué dice cada cual y qué sigue sin saberse. Cada afirmación enlaza al fragmento literal de la fuente que la sustenta.
+
+## Principios
+
+- **El LLM no decide qué es verdad.** Extrae afirmaciones, las clasifica y redacta. El estado de cada afirmación lo fijan reglas explícitas a partir de las pruebas.
+- **Toda afirmación tiene una cita verificable.** Si el fragmento literal no aparece en el documento original, la afirmación se descarta.
+- **Cada afirmación se evalúa por separado.** Un mismo acontecimiento puede tener a la vez hechos confirmados y cuestiones abiertas.
+- **No se etiqueta a los medios.** Las diferencias de enfoque se muestran en cada afirmación en disputa, con las versiones atribuidas y enlazadas.
+
+| Estado | Cuándo | Cómo se cuenta |
+|---|---|---|
+| 🟢 **Confirmado** | Una prueba primaria competente, o dos fuentes independientes de primera mano | Se afirma |
+| 🔵 **Según** | Una sola fuente, o solo reproducciones | «Según X…» |
+| 🟠 **En disputa** | Versiones incompatibles entre fuentes | Cada versión, atribuida y enlazada |
+| ⚪ **Abierto** | Pregunta relevante sin pruebas que la respondan | «Se desconoce…» |
+
+El titular y la entradilla solo afirman lo confirmado. Los detalles (niveles de prueba, desmentidos, correcciones, importancia) están en [ESPECIFICACIONES.md](ESPECIFICACIONES.md).
+
+## Contenido
+
+- [Cómo funciona](#cómo-funciona)
+- [Desarrollo local](#desarrollo-local)
+- [Despliegue](#despliegue)
+- [Despliegue fuera de Cloudflare (Node o Docker)](#despliegue-fuera-de-cloudflare-node-o-docker)
+- [Estructura](#estructura)
 
 ## Cómo funciona
+
+Todo funciona sobre Cloudflare: un Worker (API y PWA), dos Workflows duraderos, D1, R2, KV, Vectorize y Workers AI. Los modelos de lenguaje se llaman a través de OpenRouter u otros proveedores. El mismo núcleo corre también en Node o Docker.
+
+```mermaid
+flowchart LR
+  F[Feeds] --> I[Ingesta] --> A[Agrupación] --> E[Extracción] --> V[Verificación literal]
+  V --> C[Conciliación] --> R[Reglas] --> D[Redacción] --> P[Publicación]
+  P --> W((Portada))
+```
+
 
 | Paso | Qué hace | ¿LLM? |
 |---|---|---|
